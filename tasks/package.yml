@@ -35,6 +35,7 @@
     _ef_installed_version: "{{ _ea_installed_version }}"
     _ef_version_changing: "{{ _ea_version_changing }}"
     _ef_is_enrolled: false
+    elastic_fleet_package_flavor: basic
   when: elastic_agent_repo_source != 'none'
 
 - name: Package | Install or upgrade Elastic Agent

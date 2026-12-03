@@ -18,14 +18,6 @@
   failed_when: false
   check_mode: false
 
-- name: Facts | Query Elastic Agent service state  # noqa: command-instead-of-module
-  ansible.builtin.command:
-    cmd: systemctl is-active elastic-agent
-  register: _ea_service_state
-  changed_when: false
-  failed_when: false
-  check_mode: false
-
 - name: Facts | Check for an existing Fleet enrollment
   ansible.builtin.stat:
     path: "{{ _ea_fleet_enc_file }}"
@@ -49,7 +41,6 @@
          else (_ea_pkg_query.stdout | trim) if ansible_facts['os_family'] != 'Debian'
          else (_ea_pkg_query.stdout.split() | last) if ' ok installed ' in _ea_pkg_query.stdout
          else '' }}
-    _ea_is_running: "{{ (_ea_service_state.stdout | trim) == 'active' }}"
     _ea_state: >-
       {{ (_ea_state_raw.content | b64decode | from_json) if _ea_state_raw.content is defined else {} }}
     _ea_restart_required: false

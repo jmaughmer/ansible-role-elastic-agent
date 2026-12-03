@@ -32,6 +32,19 @@
           - test_rpm.stdout == test_default_version
         fail_msg: "Elastic Agent {{ test_rpm.stdout }} is installed, expected {{ test_default_version }}"
 
+    # Ordinary agents take the package's basic flavor; only Fleet Servers ask
+    # for servers (EAGENT-004). The package records it for later upgrades.
+    - name: Read the recorded package flavor
+      ansible.builtin.slurp:
+        src: /var/lib/elastic-agent/.flavor
+      register: test_flavor
+
+    - name: Check the agent was installed with the basic flavor
+      ansible.builtin.assert:
+        that:
+          - test_flavor.content | b64decode is search('basic')
+        fail_msg: "Elastic Agent was not installed with the basic flavor: {{ test_flavor.content | b64decode }}"
+
     # The repository file is ansible-role-elastic-fleet's, written disabled.
     - name: Read the repository definition
       ansible.builtin.slurp:

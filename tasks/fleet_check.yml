@@ -34,4 +34,6 @@
       certificate must be trusted by the system trust store.{% endif %}
       Set elastic_agent_fleet_check: false to skip this check.
     quiet: true
-  when: _ea_needs_enroll | bool
+  when:
+    - not ansible_check_mode
+    - _ea_needs_enroll | bool

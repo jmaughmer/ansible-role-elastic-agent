@@ -42,6 +42,12 @@
     mode: "0644"
   when: _ea_has_kibana_ca | bool
 
+- name: Certificates | Remove an unused Kibana CA certificate
+  ansible.builtin.file:
+    path: "{{ _ea_kibana_ca_file }}"
+    state: absent
+  when: not (_ea_has_kibana_ca | bool)
+
 - name: Certificates | Client certificate for mutual TLS with Fleet Server
   when: elastic_agent_client_certificate | bool
   block:
@@ -94,8 +100,8 @@
         EA_KEY: "{{ _ea_client_key_file }}"
         EA_KEY_PASSPHRASE: "{{ _ea_ssl_key_passphrase }}"
       changed_when: false
-      check_mode: false
       no_log: "{{ elastic_agent_no_log }}"
+      when: not ansible_check_mode
 
 - name: Certificates | Remove unused client certificate files
   ansible.builtin.file:

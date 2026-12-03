@@ -85,7 +85,6 @@
       or spaces, elastic_agent_enroll_extra_args a list, and elastic_agent_ready_states a non-empty subset of
       {{ _ea_state_names | join(', ') }}.
     quiet: true
-  no_log: "{{ elastic_agent_no_log }}"
 
 - name: Preflight | Verify the client certificate
   ansible.builtin.assert:
@@ -98,16 +97,28 @@
       on the host).
     quiet: true
   when: elastic_agent_client_certificate | bool
-  no_log: "{{ elastic_agent_no_log }}"
 
 # The traditional encrypted PEM format derives its key with MD5, which a host
 # running in FIPS mode cannot use.
+- name: Preflight | Read client private key on host for FIPS check
+  ansible.builtin.slurp:
+    src: "{{ _ea_ssl_entry.key.path }}"
+  register: _ea_fips_key_slurp
+  when:
+    - elastic_agent_client_certificate | bool
+    - ansible_facts['fips'] | default(false) | bool
+    - _ea_ssl_entry.key.content is not defined
+    - _ea_ssl_entry.key.path is defined
+  no_log: "{{ elastic_agent_no_log }}"
+
 - name: Preflight | Verify the private key can be read in FIPS mode
+  vars:
+    _ea_key_pem: >-
+      {{ _ea_ssl_entry.key.content if _ea_ssl_entry.key.content is defined
+         else (_ea_fips_key_slurp.content | default('') | b64decode) }}
   ansible.builtin.assert:
     that:
-      - >-
-        _ea_ssl_entry.key.content is not defined
-        or _ea_ssl_entry.key.content is not search('Proc-Type: 4,ENCRYPTED')
+      - _ea_key_pem is not search('Proc-Type: 4,ENCRYPTED')
     fail_msg: >-
       The private key for '{{ elastic_agent_ssl_certificate_name }}' is in the traditional encrypted PEM
       format (Proc-Type: 4,ENCRYPTED), whose key derivation uses MD5, and this host runs in FIPS
@@ -117,4 +128,3 @@
   when:
     - elastic_agent_client_certificate | bool
     - ansible_facts['fips'] | default(false) | bool
-  no_log: "{{ elastic_agent_no_log }}"

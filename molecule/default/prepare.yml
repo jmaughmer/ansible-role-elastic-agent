@@ -51,23 +51,33 @@
     # (NM dns=none; cloud-init owns the file). Rewrite it from the lease.
     - name: Point resolv.conf at the labnet DNS from DHCP
       ansible.builtin.raw: |
-        gw=$(ip -4 route | awk '/default via/ {print $3; exit}')
-        test -n "$gw"
+        subnet=$(ip -4 route | awk '/default via/ {split($3, a, "."); print a[1]"."a[2]"."a[3]"."; exit}')
+        test -n "$subnet"
         dns=""
-        for d in $(nmcli -t -f IP4.DNS device show eth0 | cut -d: -f2); do
-          [ "$d" = "$gw" ] && dns=$d
+        for d in $(nmcli -t -f IP4.DNS device show eth0 2>/dev/null | cut -d: -f2); do
+          case "$d" in
+            "$subnet"*) dns=$d; break ;;
+          esac
         done
-        printf 'nameserver %s\n' "${dns:-$gw}" > /etc/resolv.conf
-      changed_when: true
+        if [ -n "$dns" ]; then
+          printf 'nameserver %s\n' "$dns" > /etc/resolv.conf
+        fi
+      changed_when: false
 
     # Labnet DNS can hiccup while several VMs boot at once, which used to
     # kill a first dnf call (Curl error 6). Prime name and metadata here with
     # bounded retries; the dnf below then finds fresh metadata.
-    - name: Prime DNS and dnf metadata
-      ansible.builtin.raw: >-
-        /bin/sh -c "for i in 1 2 3 4 5; do
-        if getent hosts mirrors.almalinux.org && dnf -y -q makecache;
-        then exit 0; fi; sleep 10; done; exit 1"
+    - name: Prime DNS and package metadata
+      ansible.builtin.raw: |
+        for i in 1 2 3 4 5; do
+          if command -v dnf >/dev/null 2>&1; then
+            getent hosts mirrors.almalinux.org >/dev/null && dnf -y -q makecache && exit 0
+          elif command -v apt-get >/dev/null 2>&1; then
+            getent hosts archive.ubuntu.com >/dev/null && apt-get -qq update && exit 0
+          fi
+          sleep 10
+        done
+        exit 1
       changed_when: false
 
 - name: Install what the roles and the tests need

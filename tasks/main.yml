@@ -30,8 +30,8 @@
 - name: Check Fleet Server
   ansible.builtin.import_tasks: fleet_check.yml
   when: elastic_agent_fleet_check | bool
-  tags: [elastic_agent, elastic_agent_enroll]
+  tags: [elastic_agent, elastic_agent_enroll, elastic_agent_service]
 
 - name: Enroll, start or restart Elastic Agent
   ansible.builtin.import_tasks: service.yml
-  tags: [elastic_agent, elastic_agent_service]
+  tags: [elastic_agent, elastic_agent_enroll, elastic_agent_service]

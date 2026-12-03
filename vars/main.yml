@@ -1,5 +1,5 @@
 ---
-# Internal variables, evaluated lazily (secrets never become facts).
+# Internal variables, evaluated lazily (enrollment tokens are set as facts only for hosts about to enroll, under no_log).
 
 _ea_major_version: "{{ elastic_agent_version.split('.')[0] }}"
 
@@ -44,15 +44,23 @@ _ea_ssl_key_passphrase: "{{ _ea_ssl_entry.key.passphrase | default('') }}"
 
 # Fleet Server CA: the entry's ca, then the role's own setting, then the CA
 # ansible-role-elastic-tls published. None at all means the system trust store.
-_ea_fleet_ca_path: >-
-  {{ _ea_ssl_entry.ca.path | default(elastic_agent_ssl_ca_certificate_path, true)
-     if (_ea_ssl_entry.ca.content | default(elastic_agent_ssl_ca_certificate, true) | length) == 0 else '' }}
+_ea_entry_has_ca: >-
+  {{ (_ea_ssl_entry.ca.content | default('', true) | length) > 0
+     or (_ea_ssl_entry.ca.path | default('', true) | length) > 0 }}
 _ea_fleet_ca_content: >-
-  {{ _ea_ssl_entry.ca.content | default(elastic_agent_ssl_ca_certificate, true)
-     | default('' if (_ea_fleet_ca_path | length) > 0 else (elastic_tls_ca_certificate | default('')), true) }}
+  {{ (_ea_ssl_entry.ca.content | default('', true)) if _ea_entry_has_ca | bool
+     else (elastic_agent_ssl_ca_certificate
+           | default('' if (elastic_agent_ssl_ca_certificate_path | length) > 0
+                     else (elastic_tls_ca_certificate | default('')), true)) }}
+_ea_fleet_ca_path: >-
+  {{ '' if (_ea_fleet_ca_content | length) > 0
+     else ((_ea_ssl_entry.ca.path | default('', true)) if _ea_entry_has_ca | bool
+           else elastic_agent_ssl_ca_certificate_path) }}
 _ea_has_fleet_ca: "{{ (_ea_fleet_ca_content | length) > 0 or (_ea_fleet_ca_path | length) > 0 }}"
 
-_ea_kibana_ca_content: "{{ elastic_agent_kibana_ca_certificate | default(_ea_fleet_ca_content, true) }}"
+_ea_kibana_ca_content: >-
+  {{ elastic_agent_kibana_ca_certificate
+     | default('' if (elastic_agent_kibana_ca_certificate_path | length) > 0 else _ea_fleet_ca_content, true) }}
 _ea_kibana_ca_path: >-
   {{ '' if (_ea_kibana_ca_content | length) > 0
      else (elastic_agent_kibana_ca_certificate_path | default(_ea_fleet_ca_path, true)) }}

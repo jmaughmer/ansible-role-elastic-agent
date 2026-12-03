@@ -71,5 +71,6 @@
 
 - name: Service | Wait for Elastic Agent
   ansible.builtin.include_tasks: wait_ready.yml
-  when: >-
-    (_ea_needs_enroll | bool) or _ea_service_started is changed or _ea_service_restarted is changed
+  when:
+    - not ansible_check_mode
+    - (_ea_needs_enroll | bool) or _ea_service_started is changed or _ea_service_restarted is changed

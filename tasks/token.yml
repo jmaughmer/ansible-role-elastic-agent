@@ -19,26 +19,32 @@
       - elastic_agent_policy_id | length > 0
       - elastic_agent_kibana_url is match('^https?://[^/]+')
       - _ea_kibana_has_credentials | bool
-      - (_ea_has_kibana_ca | bool) or elastic_agent_kibana_url is match('^http://')
     fail_msg: >-
       {{ inventory_hostname }} needs an enrollment token for policy '{{ elastic_agent_policy_id }}'. Set
       elastic_agent_enrollment_token, run ansible-role-elastic-fleet (which publishes one per policy in
-      elastic_fleet_agent_policies) earlier in the same run, or give the role elastic_agent_kibana_url,
+      elastic_fleet_agent_policies) earlier in the same run, or give the role elastic_agent_kibana_url and
       credentials (elastic_agent_kibana_api_key, or elastic_agent_kibana_username and
-      elastic_agent_kibana_password) and, over https, a CA to look it up with.
+      elastic_agent_kibana_password) to look it up with.
     quiet: true
   when: _ea_token_source == 'kibana'
-  no_log: "{{ elastic_agent_no_log }}"
 
-# Once for the play, from the first host, for every policy a host needs.
+# Once per play, on the first host that needs a Kibana lookup, for every policy
+# the play needs: running there, not with run_once on play host 0, keeps the
+# Kibana URL, credentials and kibana-ca.crt those of a host that has them, and
+# the lookup works even when the first play host uses another token source.
 - name: Token | Look up enrollment tokens in Kibana
   vars:
-    _ea_kibana_policies: >-
+    _ea_kibana_hosts: >-
       {{ ansible_play_hosts | map('extract', hostvars)
          | selectattr('_ea_token_source', 'defined') | selectattr('_ea_token_source', 'equalto', 'kibana')
+         | map(attribute='inventory_hostname') | list }}
+    _ea_kibana_lookup_host: "{{ _ea_kibana_hosts | first | default('') }}"
+    _ea_kibana_policies: >-
+      {{ _ea_kibana_hosts | map('extract', hostvars)
          | map(attribute='elastic_agent_policy_id') | unique | list }}
-  run_once: true
-  when: _ea_kibana_policies | length > 0
+  when:
+    - _ea_kibana_policies | length > 0
+    - inventory_hostname == _ea_kibana_lookup_host
   module_defaults:
     ansible.builtin.uri:
       headers: "{{ _ea_kibana_headers }}"
@@ -71,6 +77,7 @@
       vars:
         _ea_missing_policies: >-
           {{ _ea_kibana_policy.results | selectattr('status', 'equalto', 404) | map(attribute='item') | list }}
+      when: not ansible_check_mode
 
     - name: Token | Read the enrollment tokens of the agent policies
       ansible.builtin.uri:
@@ -97,6 +104,7 @@
           {%- endfor -%}
           {{ ns.out }}
       no_log: "{{ elastic_agent_no_log }}"
+      when: not ansible_check_mode
 
     - name: Token | Verify every agent policy has an active enrollment token
       ansible.builtin.assert:
@@ -106,14 +114,24 @@
           Agent policies {{ _ea_kibana_policies | difference(_ea_kibana_tokens.keys() | list) | join(', ') }} have
           no active enrollment token. Create one in Fleet (Enrollment tokens) or set elastic_agent_enrollment_token.
         quiet: true
+      when: not ansible_check_mode
 
+# Every host reads the tokens from the host that looked them up; they are set
+# as a fact only there.
 - name: Token | Set the enrollment token
   vars:
     _ea_published_tokens: "{{ _ea_fleet_first_hostvars.elastic_fleet_enrollment_tokens | default({}, true) }}"
+    _ea_kibana_lookup_host: >-
+      {{ (ansible_play_hosts | map('extract', hostvars)
+          | selectattr('_ea_token_source', 'defined') | selectattr('_ea_token_source', 'equalto', 'kibana')
+          | map(attribute='inventory_hostname') | list) | first | default('') }}
+    _ea_resolved_kibana_tokens: >-
+      {{ (hostvars[_ea_kibana_lookup_host]._ea_kibana_tokens | default({}))
+         if (_ea_kibana_lookup_host | length) > 0 else {} }}
   ansible.builtin.set_fact:
     _ea_enrollment_token: >-
       {{ elastic_agent_enrollment_token if _ea_token_source == 'explicit'
          else _ea_published_tokens[elastic_agent_policy_id] if _ea_token_source == 'fleet'
-         else _ea_kibana_tokens[elastic_agent_policy_id] if _ea_token_source == 'kibana'
+         else _ea_resolved_kibana_tokens[elastic_agent_policy_id] if _ea_token_source == 'kibana'
          else '' }}
   no_log: "{{ elastic_agent_no_log }}"

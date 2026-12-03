@@ -32,7 +32,7 @@ What it does:
 
 The package comes through dnf on Enterprise Linux and through apt on Ubuntu; everything else runs the same tasks on both. Satellite is Enterprise Linux only.
 
-Preflight stops the run on any other distribution or version; add others to `elastic_agent_supported_distributions` at your own risk.
+Preflight stops the run on any other distribution or version; other Enterprise Linux 9 or 10 rebuilds (such as `CentOS` or `OracleLinux`) can be added to `elastic_agent_supported_distributions` at your own risk.
 
 ## Installation
 
@@ -185,7 +185,7 @@ The repository and package tasks are ansible-role-elastic-fleet's `tasks/reposit
 
 ## Notes and caveats
 
-- **Check mode** is not supported for first installs: there is no package to query yet.
+- **Check mode** previews package, certificate and service changes; it is not supported for first installs: there is no package to query yet. The live steps are skipped in check mode: the client key-pair check, the Kibana token lookup, the Fleet Server health check, `elastic-agent enroll` itself, and waiting for the agent to report ready.
 - **Removing a host** from the group leaves its agent enrolled and running. Unenroll it in Fleet and remove the package.
 - **Integrations** belong in the agent policy, managed in Fleet; the role does not change policies.
 
@@ -275,8 +275,11 @@ Lint with `yamllint .` and `ansible-lint` (configured by [`.yamllint`](.yamllint
 machine.
 
 Not covered by the scenario: the preflight refusals (the removed `preflight` container
-scenario) and the Ubuntu guest path (the removed `ubuntu` scenario — the Fleet Server and
-agent do ship for Ubuntu, but the tests now run EL guests only).
+scenario), the Ubuntu guest path (the removed `ubuntu` scenario — the Fleet Server and
+agent do ship for Ubuntu, but the tests now run EL guests only), in-place package upgrades,
+the `satellite` and `none` repository sources, Kibana API key authentication, separate
+Kibana CAs, encrypted client key passphrases / FIPS checks, and `reenroll_on_change: false` /
+`restart_on_change: false`.
 
 ## Related roles
 
