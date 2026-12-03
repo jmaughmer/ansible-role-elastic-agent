@@ -1,7 +1,6 @@
 ---
 # Tests run on the Proxmox test lab: five real KVM VMs cloned from the lab
-# fleet onto the isolated labnet network — SELinux enforcing and firewalld
-# running, the paths containers could never exercise. The chain mirrors a
+# fleet onto the isolated labnet network — SELinux enforcing, the paths containers could never exercise. The chain mirrors a
 # real deployment:
 #   agent-default-es      Elasticsearch, single node, installed by prepare.yml;
 #                         also the CA host of ansible-role-elastic-tls

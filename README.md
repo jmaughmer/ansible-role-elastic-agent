@@ -235,7 +235,7 @@ Useful tags: `elastic_agent_install`, `elastic_agent_tls`, `elastic_agent_enroll
 
 [`molecule/default/`](molecule/default/) builds the whole chain on five real KVM VMs cloned
 from the Proxmox test lab's fleet onto its isolated labnet network — SELinux enforcing,
-firewalld running, the paths containers never could: `agent-default-es` (Elasticsearch,
+firewalld managed when present, the paths containers never could: `agent-default-es` (Elasticsearch,
 single node), `agent-default-kb` (Kibana), `agent-default-fleet` (Fleet Server, deployed by
 ansible-role-elastic-fleet) and two agents, with every certificate from
 ansible-role-elastic-tls. [`prepare.yml`](molecule/default/prepare.yml) gets the VMs onto the
