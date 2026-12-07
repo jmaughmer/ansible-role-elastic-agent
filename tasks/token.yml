@@ -64,7 +64,8 @@
       until: _ea_kibana_policy.status | default(-1) in [200, 404]
       retries: "{{ elastic_agent_task_retries }}"
       delay: "{{ elastic_agent_task_delay }}"
-      no_log: "{{ elastic_agent_no_log }}"
+      # No no_log: the agent_policies response holds no secrets, and its
+      # failure message (TLS, DNS, 401) is what operators need.
 
     - name: Token | Verify the agent policies exist
       ansible.builtin.assert:
@@ -135,3 +136,19 @@
          else _ea_resolved_kibana_tokens[elastic_agent_policy_id] if _ea_token_source == 'kibana'
          else '' }}
   no_log: "{{ elastic_agent_no_log }}"
+
+# If the lookup host failed before recording its tokens, sibling hosts resolve
+# an empty string; fail here with the real cause instead of letting enroll run
+# with --enrollment-token= and blame the token. No no_log: the message is what
+# operators need, and it contains no secret.
+- name: Token | Verify an enrollment token was resolved
+  ansible.builtin.assert:
+    that:
+      - (_ea_enrollment_token | length) > 0
+    fail_msg: >-
+      {{ inventory_hostname }} must enroll into policy '{{ elastic_agent_policy_id }}' but no
+      enrollment token was resolved. If another host failed the Kibana lookup earlier in this
+      run, fix that failure first; otherwise create an active token in Fleet (Enrollment tokens)
+      or set elastic_agent_enrollment_token.
+    quiet: true
+  when: _ea_needs_enroll | bool

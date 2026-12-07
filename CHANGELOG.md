@@ -4,7 +4,13 @@
 
 ### Upgrade notes (action needed)
 
-- **Per-policy enrollments install the `basic` agent flavor.** Agents enrolled through `elastic_agent_enroll_policies` now pass `elastic_fleet_package_flavor: basic`, which matches the free features those policies use; Fleet Server hosts keep the `servers` flavor via `elastic_fleet_package_flavor` in the Fleet role. Existing hosts switch flavor on the next converge.
+- **Elastic Agents install the `basic` package flavor.** `tasks/package.yml` passes
+  `elastic_fleet_package_flavor: basic` to ansible-role-elastic-fleet's install tasks, so agents
+  no longer get the heavier `servers` flavor (Fleet Server components) by default; Fleet Server
+  hosts keep `servers` through the Fleet role's own `elastic_fleet_package_flavor`. The package
+  records the flavor at first install in `/var/lib/elastic-agent/.flavor`; whether an upgraded
+  host switches flavor is untested — confirm on one upgraded host, and reinstall the package if
+  a flavor switch is actually required.
 - **The Kibana CA precedence changed.** An explicit `elastic_agent_kibana_ca_certificate_path` (or inline `…_certificate`) now wins over the Fleet CA fallback, so Kibana and Fleet Server CAs can differ.
 
 ### Added

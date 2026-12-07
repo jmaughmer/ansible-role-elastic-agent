@@ -1,6 +1,6 @@
 ---
 - name: Service | Enable Elastic Agent service
-  ansible.builtin.systemd_service:
+  ansible.builtin.systemd:
     name: elastic-agent
     enabled: true
 
@@ -39,7 +39,7 @@
           `journalctl -u elastic-agent` on the host.
 
 - name: Service | Start Elastic Agent
-  ansible.builtin.systemd_service:
+  ansible.builtin.systemd:
     name: elastic-agent
     state: started
   register: _ea_service_started
@@ -47,7 +47,7 @@
 # Upgrades and certificate changes need a restart; enroll already restarted
 # an agent it re-enrolled.
 - name: Service | Restart Elastic Agent
-  ansible.builtin.systemd_service:
+  ansible.builtin.systemd:
     name: elastic-agent
     state: restarted
     daemon_reload: true
