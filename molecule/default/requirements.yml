@@ -5,7 +5,8 @@ roles:
   - name: elastic_fleet
     src: https://github.com/jmaughmer/ansible-role-elastic-fleet.git
     scm: git
-    version: main
+    # Immutable commit with elastic_fleet_package_flavor support.
+    version: 39f74e84366faf411dbe7631f36399e59631a57f
   # Certificates for every host.
   - name: elastic_tls
     src: https://github.com/jmaughmer/ansible-role-elastic-tls.git

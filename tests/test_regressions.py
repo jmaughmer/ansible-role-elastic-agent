@@ -293,6 +293,53 @@ class Ea08ReadyStateTest(unittest.TestCase):
         self.assertIn("_ea_agent_state in elastic_agent_ready_states", wait_text)
 
 
+class X03FleetDependencyTest(unittest.TestCase):
+    pin = "39f74e84366faf411dbe7631f36399e59631a57f"
+
+    def test_all_fleet_requirements_use_the_immutable_pin(self):
+        for relative_path in (
+            "requirements.yml",
+            "examples/requirements.yml",
+            "molecule/default/requirements.yml",
+        ):
+            with self.subTest(requirements=relative_path):
+                roles = load_yaml(relative_path)["roles"]
+                fleet = next(role for role in roles if role["name"] == "elastic_fleet")
+                self.assertEqual(fleet["version"], self.pin)
+                self.assertRegex(fleet["version"], r"^[0-9a-f]{40}$")
+        self.assertIn(self.pin, (ROOT / "README.md").read_text(encoding="utf-8"))
+
+    def test_agent_and_fleet_server_select_different_flavors(self):
+        package = (ROOT / "tasks/package.yml").read_text(encoding="utf-8")
+        self.assertIn("elastic_fleet_package_flavor: basic", package)
+        fleet_root = ROOT.parent / "ansible-role-elastic-fleet"
+        fleet_defaults = yaml.safe_load(
+            (fleet_root / "defaults/main.yml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(fleet_defaults["elastic_fleet_package_flavor"], "servers")
+        fleet_install = (fleet_root / "tasks/install.yml").read_text(encoding="utf-8")
+        self.assertIn('ELASTIC_AGENT_FLAVOR: "{{ elastic_fleet_package_flavor }}"', fleet_install)
+
+    def test_generated_dependency_matches_the_pinned_source(self):
+        generated = ROOT / ".ansible/roles/elastic_fleet"
+        if not generated.exists():
+            self.skipTest("generated dependency is not installed in this checkout")
+        fleet_root = ROOT.parent / "ansible-role-elastic-fleet"
+        for relative_path in ("tasks/install.yml", "defaults/main.yml"):
+            self.assertEqual(
+                (generated / relative_path).read_bytes(),
+                (fleet_root / relative_path).read_bytes(),
+            )
+        metadata = yaml.safe_load(
+            (generated / "meta/.galaxy_install_info").read_text(encoding="utf-8")
+        )
+        self.assertEqual(metadata["version"], self.pin)
+        self.assertNotIn(
+            "ELASTIC_AGENT_FLAVOR: servers",
+            (generated / "tasks/install.yml").read_text(encoding="utf-8"),
+        )
+
+
 class X01MoleculeSafetyTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -46,7 +46,8 @@ roles:
   - name: elastic_fleet          # required: its package tasks are used
     src: https://github.com/jmaughmer/ansible-role-elastic-fleet.git
     scm: git
-    version: main
+    # Pinned to the commit with elastic_fleet_package_flavor support.
+    version: 39f74e84366faf411dbe7631f36399e59631a57f
   - name: elastic_tls            # optional, for the CA
     src: https://github.com/jmaughmer/ansible-role-elastic-tls.git
     scm: git
