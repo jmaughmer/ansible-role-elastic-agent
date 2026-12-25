@@ -210,7 +210,7 @@ The repository and package tasks are ansible-role-elastic-fleet's `tasks/reposit
 | `elastic_agent_kibana_url` | first `kibana` host on 5601 | Kibana, to look tokens up |
 | `elastic_agent_kibana_api_key` | `""` | Kibana credentials (or username and password) |
 | `elastic_agent_reenroll_on_change` | `true` | Re-enroll when enrollment settings change |
-| `elastic_agent_ready_states` | `[HEALTHY]` | States that count as ready |
+| `elastic_agent_ready_states` | `[HEALTHY]` | Ready agent states; only `HEALTHY` or `DEGRADED`, with Fleet also `HEALTHY` |
 
 Useful tags: `elastic_agent_install`, `elastic_agent_tls`, `elastic_agent_enroll`, `elastic_agent_service`. Fact gathering and preflight always run.
 

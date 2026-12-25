@@ -271,5 +271,27 @@ class Ea07CertificateChangeGateTest(unittest.TestCase):
                 self.assertIn(guard, conditions)
 
 
+class Ea08ReadyStateTest(unittest.TestCase):
+    def test_preflight_rejects_states_wait_cannot_accept(self):
+        variables = load_yaml("vars/main.yml")
+        allowed = variables["_ea_ready_state_names"]
+        self.assertEqual(allowed, ["HEALTHY", "DEGRADED"])
+        for state in ("STARTING", "CONFIGURING", "FAILED", "STOPPING", "STOPPED", "UPGRADING", "ROLLBACK"):
+            self.assertNotIn(state, allowed)
+
+        preflight = load_yaml("tasks/preflight.yml")
+        enrollment = next(
+            task for task in preflight
+            if task.get("name") == "Preflight | Verify enrollment settings"
+        )
+        self.assertIn(
+            "elastic_agent_ready_states | difference(_ea_ready_state_names) | length == 0",
+            enrollment["ansible.builtin.assert"]["that"],
+        )
+        wait_text = (ROOT / "tasks/wait_ready.yml").read_text(encoding="utf-8")
+        self.assertIn("_ea_fleet_state == 'HEALTHY'", wait_text)
+        self.assertIn("_ea_agent_state in elastic_agent_ready_states", wait_text)
+
+
 if __name__ == "__main__":
     unittest.main()

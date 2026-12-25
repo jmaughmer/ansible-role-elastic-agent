@@ -149,7 +149,8 @@ elastic_agent_restart_on_change: true
 elastic_agent_force_restart: false
 
 # After enrolling, starting or restarting, wait until `elastic-agent status`
-# reports the agent connected to Fleet and in one of these states.
+# reports the agent connected to Fleet and in one of these states. Fleet must
+# also be HEALTHY; transitional and terminal agent states are not accepted.
 elastic_agent_ready_states: [HEALTHY]
 elastic_agent_ready_retries: 60
 elastic_agent_ready_delay: 5

@@ -77,13 +77,13 @@
       - elastic_agent_enroll_extra_args is sequence and elastic_agent_enroll_extra_args is not string
       - elastic_agent_ready_states is sequence and elastic_agent_ready_states is not string
       - elastic_agent_ready_states | length > 0
-      - elastic_agent_ready_states | difference(_ea_state_names) | length == 0
+      - elastic_agent_ready_states | difference(_ea_ready_state_names) | length == 0
     fail_msg: >-
       elastic_agent_fleet_url must be an https:// URL (found '{{ elastic_agent_fleet_url }}'; set it, or put
       the Fleet Servers in group '{{ elastic_agent_fleet_group }}'), elastic_agent_policy_id or
       elastic_agent_enrollment_token is required, elastic_agent_tags must be a list of tags without commas
       or spaces, elastic_agent_enroll_extra_args a list, and elastic_agent_ready_states a non-empty subset of
-      {{ _ea_state_names | join(', ') }}.
+      {{ _ea_ready_state_names | join(', ') }}. Transitional and terminal agent states cannot satisfy readiness.
     quiet: true
 
 - name: Preflight | Verify the client certificate

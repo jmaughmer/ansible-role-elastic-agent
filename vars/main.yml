@@ -107,3 +107,6 @@ _ea_kibana_headers: >-
 
 # elastic-agent status reports states as numbers or names, depending on the release.
 _ea_state_names: [STARTING, CONFIGURING, HEALTHY, DEGRADED, FAILED, STOPPING, STOPPED, UPGRADING, ROLLBACK]
+# wait_ready also requires FleetState=HEALTHY. Do not accept transitional or
+# terminal agent states as a successful readiness result.
+_ea_ready_state_names: [HEALTHY, DEGRADED]
