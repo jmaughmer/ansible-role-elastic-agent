@@ -388,5 +388,16 @@ class X01MoleculeSafetyTest(unittest.TestCase):
         self.assertFalse(any(" molecule test" in line for line in command_lines))
 
 
+class X07KibanaFailoverExampleTest(unittest.TestCase):
+    def test_agent_example_uses_the_kibana_vip(self):
+        group_vars = (ROOT / "examples/inventory/group_vars/elastic_agent/main.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('elastic_agent_kibana_url: "https://kibana.example.com:5601"', group_vars)
+        self.assertNotIn('elastic_agent_kibana_url: "https://kb-1.example.com:5601"', group_vars)
+        inventory = (ROOT / "examples/inventory/hosts.yml").read_text(encoding="utf-8")
+        self.assertIn("Kibana Keepalived VIP", inventory)
+
+
 if __name__ == "__main__":
     unittest.main()
