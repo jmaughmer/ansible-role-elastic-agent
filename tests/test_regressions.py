@@ -235,5 +235,29 @@ class Ea05CheckModeTest(unittest.TestCase):
         self.assertIn("not ansible_check_mode", request["when"])
 
 
+class Ea06EnrollmentRecoveryTest(unittest.TestCase):
+    def test_state_is_recorded_before_enroll_with_separate_recovery(self):
+        tasks = load_yaml("tasks/service.yml")
+        record = next(
+            task for task in tasks
+            if task.get("name") == "Service | Record enrollment state before enrolling"
+        )
+        enroll = next(
+            task for task in tasks
+            if task.get("name") == "Service | Enroll in Fleet"
+        )
+        self.assertLess(tasks.index(record), tasks.index(enroll))
+        self.assertIn("ansible.builtin.copy", record["block"][0])
+        self.assertIn("rescue", record)
+        self.assertIn(
+            "before enrollment", record["rescue"][0]["ansible.builtin.fail"]["msg"]
+        )
+        self.assertTrue(any("ansible.builtin.command" in task for task in enroll["block"]))
+        self.assertFalse(any("ansible.builtin.copy" in task for task in enroll["block"]))
+        rescue_names = [task.get("name") for task in enroll["rescue"]]
+        self.assertIn("Service | Restore the previous enrollment state", rescue_names)
+        self.assertIn("Service | Report a failed enrollment", rescue_names)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -4,10 +4,33 @@
     name: elastic-agent
     enabled: true
 
+# Record the desired state before enroll. If writing that state fails, enroll
+# is never attempted; if enroll fails, restore the previous record. Thus a
+# state-copy failure cannot happen after a successful enrollment and cause a
+# duplicate re-enrollment on the next run.
+#
 # --force replaces an existing enrollment without prompting; enroll restarts a
 # running agent itself. A re-enrolled agent gets a new id in Fleet; the old one
 # shows as offline until it is removed. The token is added to the arguments
 # here only, under no_log: enroll has no other way to take it.
+- name: Service | Record enrollment state before enrolling
+  when: _ea_needs_enroll | bool
+  block:
+    - name: Service | Write enrollment state
+      ansible.builtin.copy:
+        content: "{{ _ea_state_desired | to_nice_json }}"
+        dest: "{{ _ea_state_file }}"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: "{{ elastic_agent_no_log }}"
+  rescue:
+    - name: Service | Report a failed enrollment state recording
+      ansible.builtin.fail:
+        msg: >-
+          Could not record the enrollment state on {{ inventory_hostname }} before enrollment;
+          elastic-agent enroll was not run. Fix the state file or its permissions and re-run the role.
+
 - name: Service | Enroll in Fleet
   when: _ea_needs_enroll | bool
   block:
@@ -20,16 +43,27 @@
       register: _ea_enroll
       changed_when: true
       no_log: "{{ elastic_agent_no_log }}"
-
-    - name: Service | Record the enrollment
+  rescue:
+    # Best-effort restoration must not hide the enrollment error. If it fails,
+    # the operator gets the original error and can recover the state manually.
+    - name: Service | Restore the previous enrollment state
       ansible.builtin.copy:
-        content: "{{ _ea_state_desired | to_nice_json }}"
+        content: "{{ _ea_state_raw.content | b64decode }}"
         dest: "{{ _ea_state_file }}"
         owner: root
         group: root
         mode: "0600"
+      when: _ea_state_raw.content is defined
+      failed_when: false
+      no_log: "{{ elastic_agent_no_log }}"
 
-  rescue:
+    - name: Service | Remove state recorded for a failed enrollment
+      ansible.builtin.file:
+        path: "{{ _ea_state_file }}"
+        state: absent
+      when: _ea_state_raw.content is not defined
+      failed_when: false
+
     - name: Service | Report a failed enrollment
       ansible.builtin.fail:
         msg: >-
