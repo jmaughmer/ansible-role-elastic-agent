@@ -64,8 +64,9 @@
       until: _ea_kibana_policy.status | default(-1) in [200, 404]
       retries: "{{ elastic_agent_task_retries }}"
       delay: "{{ elastic_agent_task_delay }}"
-      # No no_log: the agent_policies response holds no secrets, and its
-      # failure message (TLS, DNS, 401) is what operators need.
+      # The module defaults include the Kibana Authorization header. Keep the
+      # API key out of verbose output even though the response itself has no secrets.
+      no_log: "{{ elastic_agent_no_log }}"
 
     - name: Token | Verify the agent policies exist
       ansible.builtin.assert:
