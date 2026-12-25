@@ -1,6 +1,6 @@
 ---
 # Tests run on the Proxmox test lab: five real KVM VMs cloned from the lab
-# fleet onto the isolated labnet network — SELinux enforcing, the paths containers could never exercise. The chain mirrors a
+# fleet onto one NIC on VLAN 10 — SELinux enforcing, the paths containers could never exercise. The chain mirrors a
 # real deployment:
 #   agent-default-es      Elasticsearch, single node, installed by prepare.yml;
 #                         also the CA host of ansible-role-elastic-tls
@@ -15,17 +15,16 @@
 # task runs privileged through it.
 #
 # All Proxmox connection details live in the driver's secrets file on the
-# control machine, not here. Default VMIDs are the repo's 9280-9284 band, via
-# LAB_VMID_0..4 so the lab's `mlab` runner can claim a free band per run and
-# allow parallel runs of this repo; a plain molecule test uses the pinned
-# band, one lab run of this repo at a time. Needs the memory/cores
-# passthrough patch in the molecule-proxmox driver (ct-bootstrap.sh
-# re-applies it after pipx upgrades).
+# control machine, not here. VMIDs are required and supplied by the lab's
+# `mlab` runner, which claims a free ephemeral band (9400-9499) per run and
+# allows parallel runs of this repo. Direct Molecule invocation is prohibited,
+# even when VMIDs are explicitly supplied. Needs the memory/cores passthrough
+# patch in the molecule-proxmox driver (ct-bootstrap.sh re-applies it after
+# pipx upgrades).
 #
-# Run on the lab's molecule control machine:
-#   /root/labnet/mlab test -s default              # parallel-safe, recommended
-#   molecule test                                  # pinned band
-#   LAB_TEMPLATE=template-alma10 molecule test     # the other EL release
+# Run only on the lab's molecule control machine through mlab:
+#   /root/labnet/mlab test -s default
+#   LAB_TEMPLATE=template-alma10 /root/labnet/mlab test -s default
 role_name_check: 1
 
 dependency:
@@ -49,33 +48,33 @@ driver:
 platforms:
   - name: agent-default-es
     template_name: ${LAB_TEMPLATE:-template-alma9}
-    newid: ${LAB_VMID_0:-9280}
+    newid: "${LAB_VMID_0:?LAB_VMID_0 is required; use mlab on the control CT}"
     groups: [elasticsearch]
     memory: 6144          # Elasticsearch heap plus page cache (driver patch)
     cores: 2
 
   - name: agent-default-kb
     template_name: ${LAB_TEMPLATE:-template-alma9}
-    newid: ${LAB_VMID_1:-9281}
+    newid: "${LAB_VMID_1:?LAB_VMID_1 is required; use mlab on the control CT}"
     groups: [kibana]
     memory: 4096
     cores: 2
 
   - name: agent-default-fleet
     template_name: ${LAB_TEMPLATE:-template-alma9}
-    newid: ${LAB_VMID_2:-9282}
+    newid: "${LAB_VMID_2:?LAB_VMID_2 is required; use mlab on the control CT}"
     groups: [fleet_server]
     memory: 3072
 
   - name: agent-default-agent1
     template_name: ${LAB_TEMPLATE:-template-alma9}
-    newid: ${LAB_VMID_3:-9283}
+    newid: "${LAB_VMID_3:?LAB_VMID_3 is required; use mlab on the control CT}"
     groups: [elastic_agent, test_agent_mtls]
     memory: 2048
 
   - name: agent-default-agent2
     template_name: ${LAB_TEMPLATE:-template-alma9}
-    newid: ${LAB_VMID_4:-9284}
+    newid: "${LAB_VMID_4:?LAB_VMID_4 is required; use mlab on the control CT}"
     groups: [elastic_agent, test_agent_token]
     memory: 2048
 
@@ -94,7 +93,6 @@ verifier:
 
 scenario:
   test_sequence:
-    - destroy
     - syntax
     - create
     - prepare
@@ -103,4 +101,3 @@ scenario:
     - check
     - side_effect
     - verify
-    - destroy

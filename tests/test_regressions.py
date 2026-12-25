@@ -293,5 +293,53 @@ class Ea08ReadyStateTest(unittest.TestCase):
         self.assertIn("_ea_agent_state in elastic_agent_ready_states", wait_text)
 
 
+class X01MoleculeSafetyTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.scenario = load_yaml("molecule/default/molecule.yml")
+
+    def test_vmids_fail_closed_and_automatic_destroy_is_removed(self):
+        self.assertNotIn("destroy", self.scenario["scenario"]["test_sequence"])
+        for index, platform in enumerate(self.scenario["platforms"]):
+            expected = (
+                "${LAB_VMID_%d:?LAB_VMID_%d is required; use mlab on the control CT}"
+                % (index, index)
+            )
+            with self.subTest(platform=platform["name"]):
+                self.assertEqual(platform["newid"], expected)
+                unset = subprocess.run(
+                    ["bash", "-c", f"unset LAB_VMID_{index}; printf '%s\\n' \"{expected}\""],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(unset.returncode, 0)
+                environment = os.environ.copy()
+                environment[f"LAB_VMID_{index}"] = str(9400 + index)
+                supplied = subprocess.run(
+                    ["bash", "-c", f"printf '%s\\n' \"{expected}\""],
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(supplied.returncode, 0, supplied.stderr)
+                self.assertEqual(supplied.stdout.strip(), str(9400 + index))
+
+    def test_only_the_mlab_runbook_is_documented(self):
+        molecule = (ROOT / "molecule/default/molecule.yml").read_text(encoding="utf-8")
+        for old_id in ("9280", "9281", "9282", "9283", "9284"):
+            self.assertNotIn(old_id, molecule)
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Direct `molecule test` invocation is prohibited", readme)
+        self.assertIn("/root/labnet/mlab test -s default", readme)
+        command_lines = [
+            line.strip() for line in readme.splitlines()
+            if line.strip().startswith(("molecule ", "LAB_TEMPLATE="))
+        ]
+        self.assertFalse(any(line.startswith("molecule ") for line in command_lines))
+        self.assertFalse(any(" molecule test" in line for line in command_lines))
+
+
 if __name__ == "__main__":
     unittest.main()
