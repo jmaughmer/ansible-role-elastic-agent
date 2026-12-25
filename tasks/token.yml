@@ -82,20 +82,31 @@
     - name: Token | Calculate the remaining enrollment token pages
       vars:
         _ea_first_items: "{{ _ea_kibana_keys_first.json['items'] | default([]) }}"
-        _ea_first_total: "{{ _ea_kibana_keys_first.json.total | default(_ea_first_items | length) | int }}"
-        _ea_first_per_page: >-
+        _ea_first_count: "{{ _ea_first_items | length }}"
+        _ea_first_total: "{{ _ea_kibana_keys_first.json.total | default(_ea_first_count) | int }}"
+        _ea_reported_per_page: >-
           {{ _ea_kibana_keys_first.json.perPage
-             | default(_ea_first_items | length, true) | default(100, true) | int }}
+             | default(100, true) | int }}
+        # Use the actual first-page size when more results remain. A server can
+        # cap a page below either the requested or reported perPage value; using
+        # that reported value would skip items when later pages honor perPage.
+        _ea_first_per_page: >-
+          {{ _ea_first_count | int
+             if (_ea_first_total | int) > (_ea_first_count | int) and (_ea_first_count | int) > 0
+             else _ea_reported_per_page }}
       ansible.builtin.set_fact:
+        _ea_kibana_key_per_page: "{{ _ea_first_per_page }}"
         _ea_kibana_key_pages: >-
           {{ range(2, ((((_ea_first_total | int) / (_ea_first_per_page | int))
                          | round(0, 'ceil') | int) + 1)) | list }}
       no_log: "{{ elastic_agent_no_log }}"
 
+    # The first request discovers the effective server page size. Every later
+    # request uses that same size, including when the server caps the first page.
     - name: Token | Read the remaining enrollment token pages
       ansible.builtin.uri:
         url: >-
-          {{ _ea_kibana_url }}/api/fleet/enrollment_api_keys?perPage=100&page={{ item }}&kuery={{
+          {{ _ea_kibana_url }}/api/fleet/enrollment_api_keys?perPage={{ _ea_kibana_key_per_page }}&page={{ item }}&kuery={{
              ('policy_id:"' ~ elastic_agent_policy_id ~ '"') | urlencode }}
         status_code: [200]
       loop: "{{ _ea_kibana_key_pages }}"

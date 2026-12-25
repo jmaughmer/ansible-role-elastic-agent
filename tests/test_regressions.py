@@ -180,6 +180,100 @@ class Ea04PaginationTest(unittest.TestCase):
         )
         self.assertEqual(requested_pages, [1, 2, 3])
 
+    def test_active_token_on_omitted_page_when_later_pages_honor_request(self):
+        requested_pages = []
+        requested_page_sizes = []
+        mutating_requests = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                parsed = urllib.parse.urlsplit(self.path)
+                if parsed.path == "/api/fleet/agent_policies/agent-policy":
+                    self.send_json(200, {"id": "agent-policy"})
+                    return
+                if parsed.path != "/api/fleet/enrollment_api_keys":
+                    self.send_json(404, {"error": "not found"})
+                    return
+                query = urllib.parse.parse_qs(parsed.query)
+                page = int(query.get("page", ["1"])[0])
+                requested_page_size = int(query.get("perPage", ["100"])[0])
+                requested_pages.append(page)
+                requested_page_sizes.append(requested_page_size)
+                # The first response is capped to 50 items. Later responses
+                # honor the perPage value in each request instead of applying
+                # that cap, which exposes the old hard-coded 100-item requests.
+                response_page_size = 50 if page == 1 else requested_page_size
+                start = (page - 1) * response_page_size
+                items = [
+                    {
+                        # An active token for another policy must not be reused.
+                        "policy_id": "other-policy" if index == 10 else "agent-policy",
+                        "active": index in (10, 60),
+                        "api_key": f"token-{index}",
+                    }
+                    for index in range(start, min(start + response_page_size, 123))
+                ]
+                self.send_json(200, {
+                    "total": 123,
+                    "page": page,
+                    "perPage": response_page_size,
+                    "items": items,
+                })
+
+            def do_POST(self):
+                mutating_requests.append(self.path)
+                self.send_json(500, {"error": "token creation is not allowed"})
+
+            def send_json(self, status, value):
+                body = json.dumps(value).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            environment = os.environ.copy()
+            environment.update({
+                "ANSIBLE_NOCOLOR": "1",
+                "ANSIBLE_RETRY_FILES_ENABLED": "0",
+            })
+            # A second identical run must reuse the token without creating one.
+            results = []
+            for _ in range(2):
+                results.append(subprocess.run(
+                    [
+                        "ansible-playbook", "-i", "localhost,", "-c", "local",
+                        str(ROOT / "tests/fixtures/token.yml"),
+                        "-e", f"mock_kibana_url=http://127.0.0.1:{server.server_port}",
+                        "-e", "expected_token=token-60",
+                    ],
+                    cwd=ROOT,
+                    env=environment,
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                ))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+        for result in results:
+            self.assertEqual(
+                result.returncode, 0,
+                msg=f"pagination fixture failed:\n{result.stdout}\n{result.stderr}",
+            )
+            self.assertIn("changed=0", result.stdout)
+        self.assertEqual(requested_pages, [1, 2, 3] * 2)
+        self.assertEqual(requested_page_sizes, [100, 50, 50] * 2)
+        self.assertEqual(mutating_requests, [])
+
 
 class Ea05CheckModeTest(unittest.TestCase):
     def test_check_mode_makes_no_kibana_request_and_resolves_a_placeholder(self):
