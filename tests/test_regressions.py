@@ -81,5 +81,25 @@ class Ea02MalformedStateTest(unittest.TestCase):
                 )
 
 
+class Ea03PerHostKibanaContextTest(unittest.TestCase):
+    def test_lookup_uses_only_the_current_hosts_context_and_policy(self):
+        path = ROOT / "tasks/token.yml"
+        text = path.read_text(encoding="utf-8")
+        tasks = load_yaml("tasks/token.yml")
+        lookup = next(
+            task for task in tasks
+            if task.get("name") == "Token | Look up enrollment tokens in Kibana"
+        )
+        self.assertEqual(lookup["when"], "_ea_token_source == 'kibana'")
+        self.assertNotIn("ansible_play_hosts", text)
+        self.assertNotIn("_ea_kibana_lookup_host", text)
+        policy_lookup = next(
+            task for task in lookup["block"]
+            if task.get("name") == "Token | Look up the agent policy"
+        )
+        self.assertIn("elastic_agent_policy_id", policy_lookup["ansible.builtin.uri"]["url"])
+        self.assertNotIn("_ea_kibana_policies", text)
+
+
 if __name__ == "__main__":
     unittest.main()
