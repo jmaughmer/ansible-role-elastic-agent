@@ -93,7 +93,7 @@ class Ea03PerHostKibanaContextTest(unittest.TestCase):
             task for task in tasks
             if task.get("name") == "Token | Look up enrollment tokens in Kibana"
         )
-        self.assertEqual(lookup["when"], "_ea_token_source == 'kibana'")
+        self.assertIn("_ea_token_source == 'kibana'", lookup["when"])
         self.assertNotIn("ansible_play_hosts", text)
         self.assertNotIn("_ea_kibana_lookup_host", text)
         policy_lookup = next(
@@ -179,6 +179,60 @@ class Ea04PaginationTest(unittest.TestCase):
             msg=f"pagination fixture failed:\n{result.stdout}\n{result.stderr}",
         )
         self.assertEqual(requested_pages, [1, 2, 3])
+
+
+class Ea05CheckModeTest(unittest.TestCase):
+    def test_check_mode_makes_no_kibana_request_and_resolves_a_placeholder(self):
+        requests = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append(self.path)
+                body = b'{"error": "check mode must not call this fixture"}'
+                self.send_response(500)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            environment = os.environ.copy()
+            environment.update({
+                "ANSIBLE_NOCOLOR": "1",
+                "ANSIBLE_RETRY_FILES_ENABLED": "0",
+            })
+            result = subprocess.run(
+                [
+                    "ansible-playbook", "--check", "-i", "localhost,", "-c", "local",
+                    str(ROOT / "tests/fixtures/token.yml"),
+                    "-e", f"mock_kibana_url=http://127.0.0.1:{server.server_port}",
+                    "-e", "expected_token=check-mode-placeholder",
+                ],
+                cwd=ROOT,
+                env=environment,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+        self.assertEqual(
+            result.returncode, 0,
+            msg=f"check-mode fixture failed:\n{result.stdout}\n{result.stderr}",
+        )
+        self.assertEqual(requests, [])
+
+    def test_fleet_probe_is_guarded_in_check_mode(self):
+        tasks = load_yaml("tasks/fleet_check.yml")
+        request = next(task for task in tasks if "ansible.builtin.uri" in task)
+        self.assertIn("not ansible_check_mode", request["when"])
 
 
 if __name__ == "__main__":

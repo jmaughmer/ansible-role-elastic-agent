@@ -18,7 +18,9 @@
   retries: "{{ elastic_agent_task_retries }}"
   delay: "{{ elastic_agent_task_delay }}"
   failed_when: false
-  when: _ea_needs_enroll | bool
+  when:
+    - _ea_needs_enroll | bool
+    - not ansible_check_mode
 
 - name: Fleet | Verify Fleet Server answered
   ansible.builtin.assert:

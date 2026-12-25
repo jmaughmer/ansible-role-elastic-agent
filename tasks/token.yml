@@ -32,7 +32,9 @@
 # first host's URL, credentials, CA or token map with the rest of a serial batch:
 # those values belong to this host and its current policy.
 - name: Token | Look up enrollment tokens in Kibana
-  when: _ea_token_source == 'kibana'
+  when:
+    - _ea_token_source == 'kibana'
+    - not ansible_check_mode
   module_defaults:
     ansible.builtin.uri:
       headers: "{{ _ea_kibana_headers }}"
@@ -140,6 +142,8 @@
     _ea_enrollment_token: >-
       {{ elastic_agent_enrollment_token if _ea_token_source == 'explicit'
          else _ea_published_tokens[elastic_agent_policy_id] if _ea_token_source == 'fleet'
+         else 'check-mode-placeholder'
+           if (ansible_check_mode | bool) and (_ea_token_source == 'kibana')
          else ((_ea_kibana_tokens | default({}))[elastic_agent_policy_id] | default(''))
            if _ea_token_source == 'kibana' else '' }}
   no_log: "{{ elastic_agent_no_log }}"
@@ -155,4 +159,6 @@
       enrollment token was resolved. Create an active token in Fleet (Enrollment tokens)
       or set elastic_agent_enrollment_token.
     quiet: true
-  when: _ea_needs_enroll | bool
+  when:
+    - _ea_needs_enroll | bool
+    - not ansible_check_mode
