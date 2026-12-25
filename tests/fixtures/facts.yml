@@ -1,0 +1,25 @@
+---
+# Local-only fixture for tasks/facts.yml. The package query is replaced with
+# printf; all files are in a temporary directory supplied by the test runner.
+- name: Exercise Elastic Agent facts with local fixtures
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_facts:
+      os_family: Debian
+    _ea_pkg_version_cmd: "printf '9.5.4'"
+    _ea_fleet_enc_file: "{{ fixture_dir }}/fleet.enc"
+    _ea_fleet_server_state_file: "{{ fixture_dir }}/fleet-server-state"
+    _ea_state_file: "{{ fixture_dir }}/state.json"
+    elastic_agent_version: "9.5.4"
+  tasks:
+    - name: Read facts from the fixture
+      ansible.builtin.include_tasks: ../../tasks/facts.yml
+
+    - name: Check the recovered enrollment state
+      ansible.builtin.assert:
+        that:
+          - _ea_is_enrolled == (expected_enrolled | bool)
+          - (_ea_state.fingerprint | default('')) == expected_fingerprint
+        quiet: true

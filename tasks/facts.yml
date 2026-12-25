@@ -41,9 +41,32 @@
          else (_ea_pkg_query.stdout | trim) if ansible_facts['os_family'] != 'Debian'
          else (_ea_pkg_query.stdout.split() | last) if ' ok installed ' in _ea_pkg_query.stdout
          else '' }}
-    _ea_state: >-
-      {{ (_ea_state_raw.content | b64decode | from_json) if _ea_state_raw.content is defined else {} }}
+    _ea_state_parsed: {}
     _ea_restart_required: false
+
+# A damaged or partially written state file must not prevent re-enrollment.
+# Parse it in a rescue block, then accept only the shape written by this role.
+- name: Facts | Parse the recorded enrollment state
+  when: _ea_state_raw.content is defined
+  block:
+    - name: Facts | Decode the recorded enrollment state
+      ansible.builtin.set_fact:
+        _ea_state_parsed: "{{ _ea_state_raw.content | b64decode | from_json }}"
+  rescue:
+    - name: Facts | Ignore malformed enrollment state
+      ansible.builtin.set_fact:
+        _ea_state_parsed: {}
+
+- name: Facts | Normalize the recorded enrollment state
+  ansible.builtin.set_fact:
+    _ea_state: >-
+      {{ _ea_state_parsed
+         if (_ea_state_parsed is mapping
+             and (_ea_state_parsed.fingerprint | default('') is string)
+             and (_ea_state_parsed.fingerprint | default('') is match('^[0-9a-f]{64}$'))
+             and (_ea_state_parsed.salt | default('') is string)
+             and (_ea_state_parsed.salt | default('') | length == 32))
+         else {} }}
 
 # Enrolled by this role: Fleet's own state file exists and the role recorded
 # the settings it enrolled with. Anything else is enrolled from scratch.
