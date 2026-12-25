@@ -506,30 +506,22 @@ class Ea08ReadyStateTest(unittest.TestCase):
 
 class X03FleetDependencyTest(unittest.TestCase):
     pin = "0b1cf5be96821caa55c9f86cdcfb1a8f9826ff90"
+    fixture = ROOT / "tests/fixtures/fleet_pinned"
 
-    def pinned_file(self, fleet_root, relative_path):
-        result = subprocess.run(
-            [
-                "git", "-c", f"safe.directory={fleet_root}", "-C", str(fleet_root),
-                "show", f"{self.pin}:{relative_path}",
-            ],
-            capture_output=True,
-            check=False,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8"))
-        return result.stdout
+    def pinned_file(self, relative_path):
+        # A tracked snapshot keeps this check independent of both an ignored
+        # generated role and a sibling checkout.
+        return (self.fixture / relative_path).read_bytes()
 
-    def test_pin_is_on_the_published_remote_branch(self):
-        fleet_root = ROOT.parent / "ansible-role-elastic-fleet"
-        result = subprocess.run(
-            [
-                "git", "-c", f"safe.directory={fleet_root}", "-C", str(fleet_root),
-                "merge-base", "--is-ancestor", self.pin, "origin/main",
-            ],
-            capture_output=True,
-            check=False,
+    def test_tracked_fixture_records_the_immutable_pin(self):
+        manifest = load_yaml("tests/fixtures/fleet_pinned/manifest.yml")
+        self.assertEqual(manifest["role"], "elastic_fleet")
+        self.assertEqual(
+            manifest["src"],
+            "https://github.com/jmaughmer/ansible-role-elastic-fleet.git",
         )
-        self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8"))
+        self.assertEqual(manifest["version"], self.pin)
+        self.assertRegex(manifest["version"], r"^[0-9a-f]{40}$")
 
     def test_all_fleet_requirements_use_the_immutable_pin(self):
         for relative_path in (
@@ -545,33 +537,41 @@ class X03FleetDependencyTest(unittest.TestCase):
         self.assertIn(self.pin, (ROOT / "README.md").read_text(encoding="utf-8"))
 
     def test_agent_and_fleet_server_select_different_flavors(self):
-        package = (ROOT / "tasks/package.yml").read_text(encoding="utf-8")
-        self.assertIn("elastic_fleet_package_flavor: basic", package)
-        fleet_root = ROOT.parent / "ansible-role-elastic-fleet"
-        fleet_defaults = yaml.safe_load(
-            self.pinned_file(fleet_root, "defaults/main.yml").decode("utf-8")
+        role_defaults = load_yaml("defaults/main.yml")
+        self.assertEqual(role_defaults["elastic_agent_fleet_role"], "elastic_fleet")
+        package_tasks = load_yaml("tasks/package.yml")
+        configure = next(
+            task for task in package_tasks
+            if task.get("name") == "Package | Configure the package repository"
         )
-        self.assertEqual(fleet_defaults["elastic_fleet_package_flavor"], "servers")
-        fleet_install = self.pinned_file(fleet_root, "tasks/install.yml").decode("utf-8")
-        self.assertIn('ELASTIC_AGENT_FLAVOR: "{{ elastic_fleet_package_flavor }}"', fleet_install)
+        include_role = configure["ansible.builtin.include_role"]
+        self.assertEqual(include_role["name"], "{{ elastic_agent_fleet_role }}")
+        self.assertEqual(
+            configure["vars"]["elastic_fleet_package_flavor"], "basic"
+        )
 
-    def test_generated_dependency_matches_the_pinned_source(self):
-        generated = ROOT / ".ansible/roles/elastic_fleet"
-        if not generated.exists():
-            self.skipTest("generated dependency is not installed in this checkout")
-        fleet_root = ROOT.parent / "ansible-role-elastic-fleet"
-        for relative_path in ("tasks/install.yml", "defaults/main.yml"):
-            self.assertEqual(
-                (generated / relative_path).read_bytes(),
-                self.pinned_file(fleet_root, relative_path),
-            )
-        metadata = yaml.safe_load(
-            (generated / "meta/.galaxy_install_info").read_text(encoding="utf-8")
+        fleet_defaults = yaml.safe_load(self.pinned_file("defaults/main.yml"))
+        self.assertEqual(fleet_defaults["elastic_fleet_package_flavor"], "servers")
+
+    def test_tracked_install_tasks_use_the_pinned_flavor_variable(self):
+        install_tasks = yaml.safe_load(self.pinned_file("tasks/install.yml"))
+        self.assertEqual(len(install_tasks), 2)
+        self.assertEqual(
+            {task["name"] for task in install_tasks},
+            {
+                "Install | Install Elastic Agent package (dnf)",
+                "Install | Install Elastic Agent package (apt)",
+            },
         )
-        self.assertEqual(metadata["version"], self.pin)
+        for task in install_tasks:
+            with self.subTest(task=task["name"]):
+                self.assertEqual(
+                    task["environment"]["ELASTIC_AGENT_FLAVOR"],
+                    "{{ elastic_fleet_package_flavor }}",
+                )
         self.assertNotIn(
             "ELASTIC_AGENT_FLAVOR: servers",
-            (generated / "tasks/install.yml").read_text(encoding="utf-8"),
+            self.pinned_file("tasks/install.yml").decode("utf-8"),
         )
 
 
