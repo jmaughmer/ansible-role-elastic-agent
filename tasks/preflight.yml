@@ -109,7 +109,7 @@
     - ansible_facts['fips'] | default(false) | bool
     - _ea_ssl_entry.key.content is not defined
     - _ea_ssl_entry.key.path is defined
-  no_log: "{{ elastic_agent_no_log }}"
+  no_log: true
 
 - name: Preflight | Verify the private key can be read in FIPS mode
   vars:

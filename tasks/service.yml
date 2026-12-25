@@ -23,7 +23,7 @@
         owner: root
         group: root
         mode: "0600"
-      no_log: "{{ elastic_agent_no_log }}"
+      no_log: true
   rescue:
     - name: Service | Report a failed enrollment state recording
       ansible.builtin.fail:
@@ -42,7 +42,7 @@
       poll: 5
       register: _ea_enroll
       changed_when: true
-      no_log: "{{ elastic_agent_no_log }}"
+      no_log: true
   rescue:
     # Best-effort restoration must not hide the enrollment error. If it fails,
     # the operator gets the original error and can recover the state manually.
@@ -55,7 +55,7 @@
         mode: "0600"
       when: _ea_state_raw.content is defined
       failed_when: false
-      no_log: "{{ elastic_agent_no_log }}"
+      no_log: true
 
     - name: Service | Remove state recorded for a failed enrollment
       ansible.builtin.file:

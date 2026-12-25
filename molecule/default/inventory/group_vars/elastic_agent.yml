@@ -8,8 +8,8 @@ elastic_agent_tags: [molecule]
 # text, and ansible-role-elastic-fleet publishes it as a plain fact.
 elastic_agent_fleet_url: "https://{{ test_fleet_address }}:8220"
 
-# Show what was sent if a run fails.
-elastic_agent_no_log: false
+# Secret-bearing tasks always suppress their output; retain the legacy default.
+elastic_agent_no_log: true
 # Retry less: a failure in the lab is a real failure, not a flaky satellite link.
 elastic_agent_task_retries: 2
 elastic_agent_task_delay: 5

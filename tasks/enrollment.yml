@@ -15,7 +15,7 @@
       salt: "{{ _ea_state_salt }}"
       fingerprint: >-
         {{ (_ea_state_salt ~ '\n' ~ _ea_enroll_identity ~ '\n' ~ _ea_ssl_key_passphrase) | hash('sha256') }}
-  no_log: "{{ elastic_agent_no_log }}"
+  no_log: true
 
 - name: Enrollment | Decide what this host needs
   vars:

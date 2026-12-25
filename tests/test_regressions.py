@@ -22,7 +22,16 @@ def load_yaml(relative_path):
 
 
 class Ea01AuthorizationNoLogTest(unittest.TestCase):
-    def test_every_kibana_request_in_the_authenticated_block_is_masked(self):
+    api_key = "test-api-key"
+
+    def test_secret_bearing_tasks_are_unconditionally_masked(self):
+        for path in (ROOT / "tasks").glob("*.yml"):
+            with self.subTest(path=path.name):
+                self.assertNotIn(
+                    'no_log: "{{ elastic_agent_no_log }}"',
+                    path.read_text(encoding="utf-8"),
+                )
+
         tasks = load_yaml("tasks/token.yml")
         lookup = next(
             task for task in tasks
@@ -35,7 +44,115 @@ class Ea01AuthorizationNoLogTest(unittest.TestCase):
         self.assertTrue(uri_tasks)
         for task in uri_tasks:
             with self.subTest(task=task["name"]):
-                self.assertEqual(task.get("no_log"), "{{ elastic_agent_no_log }}")
+                self.assertIs(task.get("no_log"), True)
+
+        self.assertIs(load_yaml("defaults/main.yml")["elastic_agent_no_log"], True)
+        molecule = (ROOT / "molecule/default/inventory/group_vars/elastic_agent.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("elastic_agent_no_log: false", molecule)
+
+    def run_token_replay(self, policy_status=200, extra_vars=()):
+        requests = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                parsed = urllib.parse.urlsplit(self.path)
+                requests.append((parsed.path, self.headers.get("Authorization")))
+                if parsed.path == "/api/fleet/agent_policies/agent-policy":
+                    status = policy_status
+                    value = (
+                        {"id": "agent-policy"} if status == 200
+                        else {"error": "policy fixture missing"}
+                    )
+                elif parsed.path == "/api/fleet/enrollment_api_keys":
+                    status = 200
+                    value = {
+                        "total": 1,
+                        "perPage": 100,
+                        "items": [{
+                            "policy_id": "agent-policy",
+                            "active": True,
+                            "api_key": "token-test",
+                        }],
+                    }
+                else:
+                    status = 404
+                    value = {"error": "not found"}
+                body = json.dumps(value).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            environment = os.environ.copy()
+            environment.update({
+                "ANSIBLE_NOCOLOR": "1",
+                "ANSIBLE_RETRY_FILES_ENABLED": "0",
+            })
+            command = [
+                "ansible-playbook", "-vvv", "-i", "localhost,", "-c", "local",
+                str(ROOT / "tests/fixtures/token.yml"),
+                "-e", f"mock_kibana_url=http://127.0.0.1:{server.server_port}",
+                "-e", "expected_token=token-test",
+            ]
+            for extra_var in extra_vars:
+                command.extend(["-e", extra_var])
+            result = subprocess.run(
+                command,
+                cwd=ROOT,
+                env=environment,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+        return result, requests
+
+    def test_verbose_replay_masks_api_key_with_legacy_switch_false(self):
+        result, requests = self.run_token_replay(
+            extra_vars=("elastic_agent_no_log=false",)
+        )
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertEqual(output.count(self.api_key), 0, output)
+        self.assertEqual(
+            [path for path, _ in requests],
+            [
+                "/api/fleet/agent_policies/agent-policy",
+                "/api/fleet/enrollment_api_keys",
+            ],
+        )
+        self.assertTrue(all(
+            authorization == "ApiKey test-api-key"
+            for _, authorization in requests
+        ))
+
+    def test_default_true_control_and_sanitized_error(self):
+        result, _ = self.run_token_replay()
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertEqual(output.count(self.api_key), 0, output)
+
+        error_result, _ = self.run_token_replay(
+            policy_status=404,
+            extra_vars=("elastic_agent_no_log=false",),
+        )
+        error_output = error_result.stdout + error_result.stderr
+        self.assertNotEqual(error_result.returncode, 0, error_output)
+        self.assertEqual(error_output.count(self.api_key), 0, error_output)
+        self.assertIn("does not exist", error_output)
 
 
 class Ea02MalformedStateTest(unittest.TestCase):

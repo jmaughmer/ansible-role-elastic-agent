@@ -11,7 +11,7 @@
          else 'explicit' if (elastic_agent_enrollment_token | length) > 0
          else 'fleet' if (_ea_published_tokens[elastic_agent_policy_id] | default('') | length) > 0
          else 'kibana' }}
-  no_log: "{{ elastic_agent_no_log }}"
+  no_log: true
 
 - name: Token | Verify a token can be looked up in Kibana
   ansible.builtin.assert:
@@ -55,7 +55,7 @@
       delay: "{{ elastic_agent_task_delay }}"
       # The module defaults include the Kibana Authorization header. Keep the
       # API key out of verbose output even though the response itself has no secrets.
-      no_log: "{{ elastic_agent_no_log }}"
+      no_log: true
 
     - name: Token | Verify the agent policy exists
       ansible.builtin.assert:
@@ -77,7 +77,7 @@
       until: _ea_kibana_keys_first is not failed
       retries: "{{ elastic_agent_task_retries }}"
       delay: "{{ elastic_agent_task_delay }}"
-      no_log: "{{ elastic_agent_no_log }}"
+      no_log: true
 
     - name: Token | Calculate the remaining enrollment token pages
       vars:
@@ -99,7 +99,7 @@
         _ea_kibana_key_pages: >-
           {{ range(2, ((((_ea_first_total | int) / (_ea_first_per_page | int))
                          | round(0, 'ceil') | int) + 1)) | list }}
-      no_log: "{{ elastic_agent_no_log }}"
+      no_log: true
 
     # The first request discovers the effective server page size. Every later
     # request uses that same size, including when the server caps the first page.
@@ -114,7 +114,7 @@
       until: _ea_kibana_keys_rest is not failed
       retries: "{{ elastic_agent_task_retries }}"
       delay: "{{ elastic_agent_task_delay }}"
-      no_log: "{{ elastic_agent_no_log }}"
+      no_log: true
       when: _ea_kibana_key_pages | length > 0
 
     # The first active token of the policy, newest first as Fleet lists them.
@@ -132,7 +132,7 @@
           {%-   endif -%}
           {%- endfor -%}
           {{ ns.out }}
-      no_log: "{{ elastic_agent_no_log }}"
+      no_log: true
       when: not ansible_check_mode
 
     - name: Token | Verify the agent policy has an active enrollment token
@@ -157,7 +157,7 @@
            if (ansible_check_mode | bool) and (_ea_token_source == 'kibana')
          else ((_ea_kibana_tokens | default({}))[elastic_agent_policy_id] | default(''))
            if _ea_token_source == 'kibana' else '' }}
-  no_log: "{{ elastic_agent_no_log }}"
+  no_log: true
 
 # If the lookup failed, fail here with the real cause instead of letting enroll
 # run with --enrollment-token= and blame the token. No secret is in this message.

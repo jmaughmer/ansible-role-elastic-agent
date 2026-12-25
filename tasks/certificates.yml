@@ -83,7 +83,7 @@
         group: root
         mode: "0600"
       register: _ea_tls_key
-      no_log: "{{ elastic_agent_no_log }}"
+      no_log: true
       diff: false
 
     # enroll takes the passphrase of an encrypted key as a file.
@@ -95,7 +95,7 @@
         group: root
         mode: "0600"
       when: (_ea_ssl_key_passphrase | length) > 0
-      no_log: "{{ elastic_agent_no_log }}"
+      no_log: true
       diff: false
 
     - name: Certificates | Verify client key matches certificate
@@ -111,7 +111,7 @@
         EA_KEY: "{{ _ea_client_key_file }}"
         EA_KEY_PASSPHRASE: "{{ _ea_ssl_key_passphrase }}"
       changed_when: false
-      no_log: "{{ elastic_agent_no_log }}"
+      no_log: true
       when: not ansible_check_mode
 
 - name: Certificates | Remove unused client certificate files
