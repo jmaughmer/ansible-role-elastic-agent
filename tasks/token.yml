@@ -65,29 +65,59 @@
         quiet: true
       when: not ansible_check_mode
 
-    - name: Token | Read the enrollment tokens of the agent policy
+    - name: Token | Read the first enrollment token page
       ansible.builtin.uri:
         url: >-
-          {{ _ea_kibana_url }}/api/fleet/enrollment_api_keys?perPage=100&kuery={{
+          {{ _ea_kibana_url }}/api/fleet/enrollment_api_keys?perPage=100&page=1&kuery={{
              ('policy_id:"' ~ elastic_agent_policy_id ~ '"') | urlencode }}
         status_code: [200]
-      register: _ea_kibana_keys
-      until: _ea_kibana_keys is not failed
+      register: _ea_kibana_keys_first
+      until: _ea_kibana_keys_first is not failed
       retries: "{{ elastic_agent_task_retries }}"
       delay: "{{ elastic_agent_task_delay }}"
       no_log: "{{ elastic_agent_no_log }}"
 
+    - name: Token | Calculate the remaining enrollment token pages
+      vars:
+        _ea_first_items: "{{ _ea_kibana_keys_first.json['items'] | default([]) }}"
+        _ea_first_total: "{{ _ea_kibana_keys_first.json.total | default(_ea_first_items | length) | int }}"
+        _ea_first_per_page: >-
+          {{ _ea_kibana_keys_first.json.perPage
+             | default(_ea_first_items | length, true) | default(100, true) | int }}
+      ansible.builtin.set_fact:
+        _ea_kibana_key_pages: >-
+          {{ range(2, ((((_ea_first_total | int) / (_ea_first_per_page | int))
+                         | round(0, 'ceil') | int) + 1)) | list }}
+      no_log: "{{ elastic_agent_no_log }}"
+
+    - name: Token | Read the remaining enrollment token pages
+      ansible.builtin.uri:
+        url: >-
+          {{ _ea_kibana_url }}/api/fleet/enrollment_api_keys?perPage=100&page={{ item }}&kuery={{
+             ('policy_id:"' ~ elastic_agent_policy_id ~ '"') | urlencode }}
+        status_code: [200]
+      loop: "{{ _ea_kibana_key_pages }}"
+      register: _ea_kibana_keys_rest
+      until: _ea_kibana_keys_rest is not failed
+      retries: "{{ elastic_agent_task_retries }}"
+      delay: "{{ elastic_agent_task_delay }}"
+      no_log: "{{ elastic_agent_no_log }}"
+      when: _ea_kibana_key_pages | length > 0
+
     # The first active token of the policy, newest first as Fleet lists them.
+    # Keep the first page's order and examine every later page before deciding.
     - name: Token | Record the enrollment token
       ansible.builtin.set_fact:
         _ea_kibana_tokens: >-
           {%- set ns = namespace(out={}) -%}
-          {%- set keys = (_ea_kibana_keys.json['items'] | default([]))
-                           | selectattr('policy_id', 'equalto', elastic_agent_policy_id)
-                           | selectattr('active') | map(attribute='api_key') | list -%}
-          {%- if keys | length > 0 -%}
-          {%-   set ns.out = ns.out | combine({elastic_agent_policy_id: keys | first}) -%}
-          {%- endif -%}
+          {%- for r in [_ea_kibana_keys_first] + (_ea_kibana_keys_rest.results | default([])) -%}
+          {%-   set keys = (r.json['items'] | default([]))
+                             | selectattr('policy_id', 'equalto', elastic_agent_policy_id)
+                             | selectattr('active') | map(attribute='api_key') | list -%}
+          {%-   if keys | length > 0 and elastic_agent_policy_id not in ns.out -%}
+          {%-     set ns.out = ns.out | combine({elastic_agent_policy_id: keys | first}) -%}
+          {%-   endif -%}
+          {%- endfor -%}
           {{ ns.out }}
       no_log: "{{ elastic_agent_no_log }}"
       when: not ansible_check_mode

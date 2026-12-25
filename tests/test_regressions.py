@@ -1,11 +1,14 @@
 """Focused, non-provisioning regression checks for the Elastic Agent role."""
 
+import http.server
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import unittest
+import urllib.parse
 
 import yaml
 
@@ -99,6 +102,83 @@ class Ea03PerHostKibanaContextTest(unittest.TestCase):
         )
         self.assertIn("elastic_agent_policy_id", policy_lookup["ansible.builtin.uri"]["url"])
         self.assertNotIn("_ea_kibana_policies", text)
+
+
+class Ea04PaginationTest(unittest.TestCase):
+    def test_active_token_on_a_later_server_capped_page(self):
+        requested_pages = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                parsed = urllib.parse.urlsplit(self.path)
+                if parsed.path == "/api/fleet/agent_policies/agent-policy":
+                    self.send_json(200, {"id": "agent-policy"})
+                    return
+                if parsed.path != "/api/fleet/enrollment_api_keys":
+                    self.send_json(404, {"error": "not found"})
+                    return
+                page = int(urllib.parse.parse_qs(parsed.query).get("page", ["1"])[0])
+                requested_pages.append(page)
+                # The server caps the requested 100-item page to 50 items.
+                # The only active key is on page three, after 123 total keys.
+                start = (page - 1) * 50
+                items = [
+                    {
+                        "policy_id": "agent-policy",
+                        "active": index == 110,
+                        "api_key": f"token-{index}",
+                    }
+                    for index in range(start, min(start + 50, 123))
+                ]
+                self.send_json(200, {
+                    "total": 123,
+                    "page": page,
+                    "perPage": 50,
+                    "items": items,
+                })
+
+            def send_json(self, status, value):
+                body = json.dumps(value).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            environment = os.environ.copy()
+            environment.update({
+                "ANSIBLE_NOCOLOR": "1",
+                "ANSIBLE_RETRY_FILES_ENABLED": "0",
+            })
+            result = subprocess.run(
+                [
+                    "ansible-playbook", "-i", "localhost,", "-c", "local",
+                    str(ROOT / "tests/fixtures/token.yml"),
+                    "-e", f"mock_kibana_url=http://127.0.0.1:{server.server_port}",
+                    "-e", "expected_token=token-110",
+                ],
+                cwd=ROOT,
+                env=environment,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+        self.assertEqual(
+            result.returncode, 0,
+            msg=f"pagination fixture failed:\n{result.stdout}\n{result.stderr}",
+        )
+        self.assertEqual(requested_pages, [1, 2, 3])
 
 
 if __name__ == "__main__":

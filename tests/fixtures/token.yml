@@ -1,0 +1,39 @@
+---
+# Executes tasks/token.yml against a loopback HTTP fixture. No external API or
+# service is contacted; the test runner supplies mock_kibana_url and the expected
+# token as extra variables.
+- name: Exercise Elastic Agent token lookup with a local mock
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    _ea_needs_enroll: true
+    _ea_fleet_first_hostvars: {}
+    _ea_kibana_url: "{{ mock_kibana_url }}"
+    _ea_kibana_has_credentials: true
+    _ea_kibana_basic_auth: false
+    _ea_kibana_headers:
+      kbn-xsrf: ansible
+      elastic-api-version: 2023-10-31
+      Authorization: ApiKey test-api-key
+    _ea_has_kibana_ca: false
+    _ea_kibana_ca_file: ""
+    elastic_agent_enrollment_token: ""
+    elastic_agent_policy_id: agent-policy
+    elastic_agent_kibana_url: "{{ mock_kibana_url }}"
+    elastic_agent_kibana_api_key: test-api-key
+    elastic_agent_kibana_username: elastic
+    elastic_agent_kibana_password: ""
+    elastic_agent_api_timeout: 5
+    elastic_agent_task_retries: 1
+    elastic_agent_task_delay: 0
+    elastic_agent_no_log: true
+  tasks:
+    - name: Run the token tasks against the fixture
+      ansible.builtin.import_tasks: ../../tasks/token.yml
+
+    - name: Check the token selected from the mock responses
+      ansible.builtin.assert:
+        that:
+          - _ea_enrollment_token == expected_token
+        quiet: true
