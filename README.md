@@ -137,6 +137,10 @@ It is copied to `/etc/elastic-agent/certs/fleet-ca.crt` (root only) and passed t
 **Client certificates.** With Fleet Server's `elastic_fleet_client_auth` set to `optional` or `required`, set `elastic_agent_client_certificate: true`: the entry's certificate and key (and the key's `passphrase`, passed as a file) are installed and presented. ansible-role-elastic-tls issues `clientAuth` certificates by default; keep the agents' `elastic_tls_certificates` at its default then.
 
 **Renewal.** A renewed CA or certificate at the same path only needs a restart, which the role does.
+With `elastic_agent_reenroll_on_change: false`, an already enrolled agent keeps its existing CA and
+client certificate files: certificate installation and certificate-triggered restarts are skipped so
+the certificates cannot diverge from the old enrollment. Fresh enrollment and runs with re-enrollment
+enabled manage the certificates normally; `elastic_agent_restart_on_change` still controls restarts.
 
 ## Enrollment and re-enrollment
 

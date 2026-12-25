@@ -3,6 +3,7 @@
 # root-only. The agent reads these files by path; the paths are part of the
 # enrollment, the contents are not, so a renewed file only needs a restart.
 - name: Certificates | Create TLS directory
+  when: not (_ea_is_enrolled | bool) or (elastic_agent_reenroll_on_change | bool)
   ansible.builtin.file:
     path: "{{ elastic_agent_ssl_dir }}"
     state: directory
@@ -22,13 +23,17 @@
     group: root
     mode: "0644"
   register: _ea_tls_ca
-  when: _ea_has_fleet_ca | bool
+  when:
+    - not (_ea_is_enrolled | bool) or (elastic_agent_reenroll_on_change | bool)
+    - _ea_has_fleet_ca | bool
 
 - name: Certificates | Remove an unused Fleet Server CA certificate
   ansible.builtin.file:
     path: "{{ _ea_fleet_ca_file }}"
     state: absent
-  when: not (_ea_has_fleet_ca | bool)
+  when:
+    - not (_ea_is_enrolled | bool) or (elastic_agent_reenroll_on_change | bool)
+    - not (_ea_has_fleet_ca | bool)
 
 # Only needed to look the enrollment token up in Kibana; harmless otherwise.
 - name: Certificates | Install Kibana CA certificate
@@ -40,16 +45,22 @@
     owner: root
     group: root
     mode: "0644"
-  when: _ea_has_kibana_ca | bool
+  when:
+    - not (_ea_is_enrolled | bool) or (elastic_agent_reenroll_on_change | bool)
+    - _ea_has_kibana_ca | bool
 
 - name: Certificates | Remove an unused Kibana CA certificate
   ansible.builtin.file:
     path: "{{ _ea_kibana_ca_file }}"
     state: absent
-  when: not (_ea_has_kibana_ca | bool)
+  when:
+    - not (_ea_is_enrolled | bool) or (elastic_agent_reenroll_on_change | bool)
+    - not (_ea_has_kibana_ca | bool)
 
 - name: Certificates | Client certificate for mutual TLS with Fleet Server
-  when: elastic_agent_client_certificate | bool
+  when:
+    - not (_ea_is_enrolled | bool) or (elastic_agent_reenroll_on_change | bool)
+    - elastic_agent_client_certificate | bool
   block:
     - name: Certificates | Install client certificate
       ansible.builtin.copy:
@@ -104,6 +115,7 @@
       when: not ansible_check_mode
 
 - name: Certificates | Remove unused client certificate files
+  when: not (_ea_is_enrolled | bool) or (elastic_agent_reenroll_on_change | bool)
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
@@ -115,4 +127,6 @@
 - name: Certificates | Flag restart for certificate changes
   ansible.builtin.set_fact:
     _ea_restart_required: true
-  when: _ea_tls_ca is changed or _ea_tls_cert is changed or _ea_tls_key is changed
+  when:
+    - not (_ea_is_enrolled | bool) or (elastic_agent_reenroll_on_change | bool)
+    - _ea_tls_ca is changed or _ea_tls_cert is changed or _ea_tls_key is changed

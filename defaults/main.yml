@@ -97,6 +97,9 @@ elastic_agent_enroll_extra_args: []
 # policy, CA, client certificate, tags, extra arguments). Re-enrolling gives the
 # agent a new id in Fleet; the old one shows as offline until it is removed.
 # A new enrollment token on its own does not re-enroll.
+# With false, an already enrolled agent also keeps its existing CA/client
+# certificate files: certificate installation and certificate-triggered
+# restarts are skipped. Fresh enrollment still installs the certificates.
 elastic_agent_reenroll_on_change: true
 
 # Seconds enroll may take before it is abandoned.

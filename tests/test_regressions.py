@@ -259,5 +259,17 @@ class Ea06EnrollmentRecoveryTest(unittest.TestCase):
         self.assertIn("Service | Report a failed enrollment", rescue_names)
 
 
+class Ea07CertificateChangeGateTest(unittest.TestCase):
+    def test_enrolled_agents_do_not_install_certificates_when_reenroll_is_disabled(self):
+        tasks = load_yaml("tasks/certificates.yml")
+        guard = "not (_ea_is_enrolled | bool) or (elastic_agent_reenroll_on_change | bool)"
+        for task in tasks:
+            with self.subTest(task=task["name"]):
+                conditions = task.get("when", [])
+                if not isinstance(conditions, list):
+                    conditions = [conditions]
+                self.assertIn(guard, conditions)
+
+
 if __name__ == "__main__":
     unittest.main()
