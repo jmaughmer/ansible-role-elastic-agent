@@ -294,7 +294,31 @@ class Ea08ReadyStateTest(unittest.TestCase):
 
 
 class X03FleetDependencyTest(unittest.TestCase):
-    pin = "39f74e84366faf411dbe7631f36399e59631a57f"
+    pin = "0b1cf5be96821caa55c9f86cdcfb1a8f9826ff90"
+
+    def pinned_file(self, fleet_root, relative_path):
+        result = subprocess.run(
+            [
+                "git", "-c", f"safe.directory={fleet_root}", "-C", str(fleet_root),
+                "show", f"{self.pin}:{relative_path}",
+            ],
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8"))
+        return result.stdout
+
+    def test_pin_is_on_the_published_remote_branch(self):
+        fleet_root = ROOT.parent / "ansible-role-elastic-fleet"
+        result = subprocess.run(
+            [
+                "git", "-c", f"safe.directory={fleet_root}", "-C", str(fleet_root),
+                "merge-base", "--is-ancestor", self.pin, "origin/main",
+            ],
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8"))
 
     def test_all_fleet_requirements_use_the_immutable_pin(self):
         for relative_path in (
@@ -314,10 +338,10 @@ class X03FleetDependencyTest(unittest.TestCase):
         self.assertIn("elastic_fleet_package_flavor: basic", package)
         fleet_root = ROOT.parent / "ansible-role-elastic-fleet"
         fleet_defaults = yaml.safe_load(
-            (fleet_root / "defaults/main.yml").read_text(encoding="utf-8")
+            self.pinned_file(fleet_root, "defaults/main.yml").decode("utf-8")
         )
         self.assertEqual(fleet_defaults["elastic_fleet_package_flavor"], "servers")
-        fleet_install = (fleet_root / "tasks/install.yml").read_text(encoding="utf-8")
+        fleet_install = self.pinned_file(fleet_root, "tasks/install.yml").decode("utf-8")
         self.assertIn('ELASTIC_AGENT_FLAVOR: "{{ elastic_fleet_package_flavor }}"', fleet_install)
 
     def test_generated_dependency_matches_the_pinned_source(self):
@@ -328,7 +352,7 @@ class X03FleetDependencyTest(unittest.TestCase):
         for relative_path in ("tasks/install.yml", "defaults/main.yml"):
             self.assertEqual(
                 (generated / relative_path).read_bytes(),
-                (fleet_root / relative_path).read_bytes(),
+                self.pinned_file(fleet_root, relative_path),
             )
         metadata = yaml.safe_load(
             (generated / "meta/.galaxy_install_info").read_text(encoding="utf-8")
