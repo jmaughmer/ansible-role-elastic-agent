@@ -63,13 +63,16 @@
         state: absent
       when: _ea_state_raw.content is not defined
       failed_when: false
+      no_log: true
 
     - name: Service | Report a failed enrollment
       ansible.builtin.fail:
+        # Never interpolate the registered command result: its stderr/msg can
+        # contain the enrollment token even though the command used no_log.
         msg: >-
-          elastic-agent enroll failed on {{ inventory_hostname }} ({{ _ea_fleet_url }}, policy
-          '{{ elastic_agent_policy_id }}'): {{ (_ea_enroll.stderr | default('') | trim) or (_ea_enroll.msg | default('')) }}
-          Check that the enrollment token is active and belongs to that policy, and see
+          elastic-agent enroll failed on {{ inventory_hostname }}; command output and
+          enrollment state are redacted to avoid exposing credentials. Check that the
+          enrollment token is active and belongs to the configured policy, and see
           `journalctl -u elastic-agent` on the host.
 
 - name: Service | Start Elastic Agent

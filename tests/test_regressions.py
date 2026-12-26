@@ -154,6 +154,89 @@ class Ea01AuthorizationNoLogTest(unittest.TestCase):
         self.assertEqual(error_output.count(self.api_key), 0, error_output)
         self.assertIn("does not exist", error_output)
 
+    def test_verbose_enrollment_rescue_replay_redacts_command_output(self):
+        secret = "super-secret-token"
+        with tempfile.TemporaryDirectory() as directory:
+            service_tasks = load_yaml("tasks/service.yml")
+            enrollment_names = {
+                "Service | Record enrollment state before enrolling",
+                "Service | Enroll in Fleet",
+            }
+            enrollment_tasks = [
+                task for task in service_tasks
+                if task.get("name") in enrollment_names
+            ]
+            self.assertEqual(len(enrollment_tasks), 2)
+            enrollment_tasks_file = Path(directory) / "enrollment-tasks.yml"
+            enrollment_tasks_file.write_text(
+                yaml.safe_dump(enrollment_tasks, sort_keys=False), encoding="utf-8"
+            )
+            fake_cli = Path(directory) / "fake-elastic-agent"
+            fake_cli.write_text(
+                "#!/bin/sh\n"
+                "printf 'fake enroll stdout:'\n"
+                "printf ' %s' \"$@\"\n"
+                "printf '\\n'\n"
+                "printf 'fake enroll stderr:' >&2\n"
+                "printf ' %s' \"$@\" >&2\n"
+                "printf '\\n' >&2\n"
+                "exit 2\n",
+                encoding="utf-8",
+            )
+            fake_cli.chmod(0o755)
+            environment = os.environ.copy()
+            environment.update({
+                "ANSIBLE_NOCOLOR": "1",
+                "ANSIBLE_RETRY_FILES_ENABLED": "0",
+            })
+            result = subprocess.run(
+                [
+                    "ansible-playbook", "-vvv", "-i", "localhost,", "-c", "local",
+                    str(ROOT / "tests/fixtures/enrollment_rescue.yml"),
+                    "-e", f"enrollment_tasks_file={enrollment_tasks_file}",
+                    "-e", f"fake_enroll_cli={fake_cli}",
+                    "-e", f"fixture_state_dir={directory}",
+                    "-e", "elastic_agent_no_log=false",
+                ],
+                cwd=ROOT,
+                env=environment,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+        output = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, output)
+        self.assertEqual(output.count(secret), 0, output)
+        self.assertIn("elastic-agent enroll failed", output)
+        self.assertIn("journalctl -u elastic-agent", output)
+        self.assertNotIn("fake enroll stderr", output)
+
+    def test_enrollment_diagnostics_do_not_interpolate_secret_results(self):
+        service_tasks = load_yaml("tasks/service.yml")
+        enroll = next(
+            task for task in service_tasks
+            if task.get("name") == "Service | Enroll in Fleet"
+        )
+        sensitive_markers = (
+            "_ea_enroll", "_ea_enrollment_token", "_ea_state_desired", "_ea_state_raw",
+        )
+        for task in enroll["rescue"]:
+            with self.subTest(task=task["name"]):
+                serialized = yaml.safe_dump(task, sort_keys=False)
+                if any(marker in serialized for marker in sensitive_markers):
+                    self.assertIs(task.get("no_log"), True)
+                if "ansible.builtin.fail" in task or "ansible.builtin.debug" in task:
+                    module = task.get("ansible.builtin.fail", task.get("ansible.builtin.debug", {}))
+                    message = module.get("msg", "")
+                    self.assertFalse(any(marker in message for marker in sensitive_markers))
+
+        enrollment_tasks = load_yaml("tasks/enrollment.yml")
+        for task in enrollment_tasks:
+            if "ansible.builtin.debug" in task or "ansible.builtin.fail" in task:
+                module = task.get("ansible.builtin.debug", task.get("ansible.builtin.fail", {}))
+                message = module.get("msg", "")
+                self.assertFalse(any(marker in message for marker in sensitive_markers))
+
 
 class Ea02MalformedStateTest(unittest.TestCase):
     def test_invalid_state_is_treated_as_absent_and_valid_state_is_retained(self):

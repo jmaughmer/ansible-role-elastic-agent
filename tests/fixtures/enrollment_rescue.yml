@@ -1,0 +1,28 @@
+---
+# Execute the role's real enrollment block and rescue with a fake local CLI.
+# The test runner extracts only the record/enroll task dictionaries from
+# tasks/service.yml into enrollment_tasks_file. This avoids the unrelated
+# service tasks; the temporary CLI and state directory keep the replay local.
+- name: Replay Elastic Agent enrollment rescue with a fake CLI
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    _ea_needs_enroll: true
+    _ea_state_desired:
+      fingerprint: fixture-state
+    _ea_state_file: "{{ fixture_state_dir }}/enrollment-state.json"
+    _ea_state_raw: {}
+    _ea_enroll_argv: >-
+      {{ [fake_enroll_cli, 'enroll', '--force', '--url=https://fleet.invalid'] }}
+    _ea_enrollment_token: super-secret-token
+    _ea_fleet_url: https://fleet.invalid
+    elastic_agent_policy_id: agent-policy
+    elastic_agent_enroll_timeout: 0
+    elastic_agent_force_restart: false
+    elastic_agent_restart_on_change: true
+    elastic_agent_no_log: false
+    _ea_restart_required: false
+  tasks:
+    - name: Run the real enrollment and rescue definitions
+      ansible.builtin.import_tasks: "{{ enrollment_tasks_file }}"
