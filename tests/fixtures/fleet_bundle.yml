@@ -1,0 +1,11 @@
+---
+# Offline source fixture for the real Fleet dependency and task replays.
+# fleet_replay.bundle contains these exact commits and their Git history.
+role: elastic_fleet
+src: https://github.com/jmaughmer/ansible-role-elastic-fleet.git
+bundle: fleet_replay.bundle
+pinned: 0b1cf5be96821caa55c9f86cdcfb1a8f9826ff90
+corrected: 60bcf81cda4a6a8b8239c85198f5890fb6d82fda
+refs:
+  pinned: refs/heads/pinned-fixture
+  corrected: refs/heads/corrected-fixture

@@ -2,9 +2,10 @@
 
 The replay includes the real Fleet task files.  HTTP is served only on
 loopback; no Molecule, Kibana, Elasticsearch, keystore, or service operation is
-performed.  The pinned dependency is used for the default-true control.  The
-legacy-false replay uses a temporary clone of the Fleet corrective source, so
-Agent's immutable published pin is deliberately left unchanged.
+performed.  The pinned dependency is used for the default-true control.  Both replays use
+a tracked Git bundle containing the exact pinned and corrected Fleet commits;
+no sibling checkout or environment variable is needed, and Agent's immutable
+published pin is deliberately left unchanged.
 """
 
 import http.server
@@ -23,6 +24,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 ES_SECRET = "fleet-super-secret-service-token"
 PUBLISHED_SECRET = "fleet-published-api-key-secret"
+FLEET_BUNDLE = ROOT / "tests/fixtures/fleet_replay.bundle"
+FLEET_CORRECTED = "60bcf81cda4a6a8b8239c85198f5890fb6d82fda"
 
 
 def load_yaml(relative_path):
@@ -85,17 +88,14 @@ class Ea09FleetSecretSuppressionTest(unittest.TestCase):
 
     @classmethod
     def clone_fleet(cls, source, destination, revision=None):
-        if not source.is_dir():
-            raise RuntimeError(f"Fleet source is required for the real-task replay: {source}")
+        if not source.is_file():
+            raise RuntimeError(f"Tracked Fleet Git bundle is required: {source}")
         result = subprocess.run(
             [
                 "git",
-                "-c",
-                f"safe.directory={source}",
-                "-c",
-                f"safe.directory={source}/.git",
                 "clone",
                 "--quiet",
+                "--no-checkout",
                 "--no-hardlinks",
                 str(source),
                 str(destination),
@@ -140,9 +140,8 @@ class Ea09FleetSecretSuppressionTest(unittest.TestCase):
         ):
             cls._pinned = generated
         else:
-            sibling = ROOT.parent / "ansible-role-elastic-fleet"
             cls._pinned = cls.clone_fleet(
-                sibling, cls.work / "pinned-fleet", revision=pin
+                FLEET_BUNDLE, cls.work / "pinned-fleet", revision=pin
             )
         return cls._pinned
 
@@ -150,15 +149,8 @@ class Ea09FleetSecretSuppressionTest(unittest.TestCase):
     def corrected_fleet(cls):
         if cls._corrected is not None:
             return cls._corrected
-        source = Path(
-            os.environ.get(
-                "EA_FLEET_CORRECTED_ROOT",
-                str(ROOT.parent / "ansible-role-elastic-fleet"),
-            )
-        )
-        revision = os.environ.get("EA_FLEET_CORRECTED_REVISION")
         cls._corrected = cls.clone_fleet(
-            source, cls.work / "corrected-fleet", revision=revision
+            FLEET_BUNDLE, cls.work / "corrected-fleet", revision=FLEET_CORRECTED
         )
         return cls._corrected
 

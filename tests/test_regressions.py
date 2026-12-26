@@ -750,16 +750,17 @@ class EaFipsConditionalTest(unittest.TestCase):
 
 class X03FleetDependencyTest(unittest.TestCase):
     pin = "0b1cf5be96821caa55c9f86cdcfb1a8f9826ff90"
+    corrected = "60bcf81cda4a6a8b8239c85198f5890fb6d82fda"
     source = "https://github.com/jmaughmer/ansible-role-elastic-fleet.git"
+    bundle = ROOT / "tests/fixtures/fleet_replay.bundle"
 
     @classmethod
     def setUpClass(cls):
         cls._temporary = tempfile.TemporaryDirectory()
         cls.work = Path(cls._temporary.name)
-        cls.fleet_root = cls.work / "fleet-remote"
-        cls.published_branch = ""
+        cls.fleet_root = cls.work / "fleet-local"
         try:
-            cls.clone_fleet_source()
+            cls.clone_fleet_fixture()
             cls.generate_dependency()
         except Exception:
             cls._temporary.cleanup()
@@ -784,59 +785,27 @@ class X03FleetDependencyTest(unittest.TestCase):
             )
 
     @classmethod
-    def clone_fleet_source(cls):
-        # Prefer the published remote branch. If the network is unavailable,
-        # use a temporary clone of the sibling checkout and its recorded
-        # origin/main ref; never skip the check when neither source is usable.
-        remote = cls.run_command(
-            ["git", "ls-remote", cls.source, "refs/heads/main"], timeout=30
-        )
-        if remote.returncode == 0 and remote.stdout.strip():
-            branch = remote.stdout.splitlines()[0].split()[0]
-            clone = cls.run_command(
-                ["git", "clone", "--quiet", "--no-checkout", cls.source, str(cls.fleet_root)]
-            )
-            if clone.returncode == 0:
-                cls.published_branch = branch
-                return
-            remote_error = clone.stderr
-        else:
-            remote_error = remote.stderr
-
-        sibling = ROOT.parent / "ansible-role-elastic-fleet"
-        if not sibling.is_dir():
-            raise RuntimeError(
-                "Could not clone the published Fleet repository and no local "
-                f"fallback exists: {remote_error}"
-            )
-        branch_result = subprocess.run(
-            [
-                "git", "-c", f"safe.directory={sibling}", "-C", str(sibling),
-                "rev-parse", "--verify", "origin/main",
-            ],
-            capture_output=True, text=True, check=False,
-        )
-        cls.require_success(branch_result, "Reading the local published-branch ref")
-        cls.fleet_root = cls.work / "fleet-local"
+    def clone_fleet_fixture(cls):
+        # The tracked bundle contains the exact published commits and their
+        # history.  Clone it locally; never require a sibling checkout, network,
+        # generated role, or environment variable in a clean archive.
+        if not cls.bundle.is_file():
+            raise RuntimeError(f"Tracked Fleet Git bundle is missing: {cls.bundle}")
         clone = cls.run_command(
             [
-                "git", "-c", f"safe.directory={sibling}",
-                "-c", f"safe.directory={sibling}/.git", "clone", "--quiet", "--no-checkout",
-                "--no-hardlinks", str(sibling), str(cls.fleet_root),
+                "git", "clone", "--quiet", "--no-checkout", "--no-hardlinks",
+                str(cls.bundle), str(cls.fleet_root),
             ]
         )
-        cls.require_success(clone, "Cloning the local Fleet fallback")
-        cls.published_branch = branch_result.stdout.strip()
-
-        # The pinned commit must be present in the temporary source clone.
-        present = cls.run_command(
-            ["git", "-C", str(cls.fleet_root), "cat-file", "-e", f"{cls.pin}^{{commit}}"]
-        )
-        if present.returncode != 0:
-            fetch = cls.run_command(
-                ["git", "-C", str(cls.fleet_root), "fetch", "--quiet", "origin", cls.pin]
+        cls.require_success(clone, "Cloning the tracked Fleet Git bundle")
+        for revision in (cls.pin, cls.corrected):
+            present = cls.run_command(
+                [
+                    "git", "-C", str(cls.fleet_root), "cat-file", "-e",
+                    f"{revision}^{{commit}}",
+                ]
             )
-            cls.require_success(fetch, "Fetching the pinned Fleet commit")
+            cls.require_success(present, f"Reading tracked Fleet revision {revision}")
 
     @classmethod
     def generate_dependency(cls):
@@ -870,14 +839,22 @@ class X03FleetDependencyTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8"))
         return result.stdout
 
-    def test_pin_is_on_the_published_remote_branch(self):
+    def test_pin_is_on_the_tracked_published_history(self):
         result = self.run_command(
             [
                 "git", "-C", str(self.fleet_root), "merge-base", "--is-ancestor",
-                self.pin, self.published_branch,
+                self.pin, self.corrected,
             ]
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_tracked_bundle_manifest_records_the_exact_revisions(self):
+        manifest = load_yaml("tests/fixtures/fleet_bundle.yml")
+        self.assertEqual(manifest["role"], "elastic_fleet")
+        self.assertEqual(manifest["src"], self.source)
+        self.assertEqual(manifest["bundle"], self.bundle.name)
+        self.assertEqual(manifest["pinned"], self.pin)
+        self.assertEqual(manifest["corrected"], self.corrected)
 
     def test_all_fleet_requirements_use_the_immutable_pin(self):
         for relative_path in (
