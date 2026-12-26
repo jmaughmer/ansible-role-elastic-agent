@@ -1,0 +1,46 @@
+---
+# Execute the role's real preflight with local dummy key material. The key file
+# is supplied by the test runner; no certificate, key, API, or service is changed.
+- name: Replay Elastic Agent FIPS preflight with fixture key content
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_facts:
+      distribution: RedHat
+      os_family: RedHat
+      distribution_major_version: "9"
+      distribution_version: "9.5"
+      fips: true
+    elastic_agent_supported_distributions: [RedHat]
+    elastic_agent_fleet_group: fleet_server
+    groups:
+      fleet_server: []
+    _ea_fleet_server_state:
+      stat:
+        exists: false
+    elastic_agent_version: "9.5.4"
+    _ea_installed_version: ""
+    _ea_major_version: "9"
+    _ea_fleet_version: ""
+    elastic_agent_repo_source: none
+    elastic_agent_satellite_repo_id: ""
+    elastic_agent_satellite_repo_state: unmanaged
+    elastic_agent_satellite_repo_overrides: {}
+    elastic_agent_fleet_url: https://fleet.example:8220
+    elastic_agent_policy_id: agent-policy
+    elastic_agent_enrollment_token: ""
+    elastic_agent_tags: []
+    elastic_agent_enroll_extra_args: []
+    elastic_agent_ready_states: [HEALTHY]
+    _ea_ready_state_names: [HEALTHY, DEGRADED]
+    elastic_agent_client_certificate: true
+    elastic_agent_ssl_certificate_name: localhost
+    _ea_ssl_entry:
+      certificate:
+        content: fixture-certificate
+      key:
+        content: "{{ lookup('ansible.builtin.file', fips_key_file) }}"
+  tasks:
+    - name: Import the real preflight tasks
+      ansible.builtin.import_tasks: ../../tasks/preflight.yml

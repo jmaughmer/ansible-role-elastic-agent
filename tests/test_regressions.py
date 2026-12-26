@@ -587,6 +587,56 @@ class Ea08ReadyStateTest(unittest.TestCase):
         self.assertIn("_ea_agent_state in elastic_agent_ready_states", wait_text)
 
 
+class EaFipsConditionalTest(unittest.TestCase):
+    def run_fips_replay(self, key_fixture):
+        environment = os.environ.copy()
+        environment.update({
+            "ANSIBLE_NOCOLOR": "1",
+            "ANSIBLE_RETRY_FILES_ENABLED": "0",
+        })
+        key_path = ROOT / "tests" / "fixtures" / key_fixture
+        return subprocess.run(
+            [
+                "ansible-playbook", "-i", "localhost,", "-c", "local",
+                str(ROOT / "tests/fixtures/fips_preflight.yml"),
+                "-e", f"fips_key_file={key_path}",
+            ],
+            cwd=ROOT,
+            env=environment,
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=60,
+        )
+
+    def test_static_import_replay_preserves_fips_key_detection(self):
+        preflight = load_yaml("tasks/preflight.yml")
+        fips_task = next(
+            task for task in preflight
+            if task.get("name") == "Preflight | Verify the private key can be read in FIPS mode"
+        )
+        conditions = fips_task["ansible.builtin.assert"]["that"]
+        self.assertTrue(conditions)
+        for condition in conditions:
+            self.assertIsInstance(condition, str)
+
+        fixture_text = (ROOT / "tests/fixtures/fips_preflight.yml").read_text(encoding="utf-8")
+        self.assertIn(
+            "ansible.builtin.import_tasks: ../../tasks/preflight.yml", fixture_text
+        )
+
+        encrypted = self.run_fips_replay("fips_encrypted_key.pem")
+        encrypted_output = encrypted.stdout + encrypted.stderr
+        self.assertNotEqual(encrypted.returncode, 0, encrypted_output)
+        self.assertIn("traditional encrypted PEM", encrypted_output)
+        self.assertNotIn("Conditional expressions must be strings", encrypted_output)
+
+        unencrypted = self.run_fips_replay("fips_unencrypted_key.pem")
+        unencrypted_output = unencrypted.stdout + unencrypted.stderr
+        self.assertEqual(unencrypted.returncode, 0, unencrypted_output)
+        self.assertNotIn("Conditional expressions must be strings", unencrypted_output)
+
+
 class X03FleetDependencyTest(unittest.TestCase):
     pin = "0b1cf5be96821caa55c9f86cdcfb1a8f9826ff90"
     source = "https://github.com/jmaughmer/ansible-role-elastic-fleet.git"

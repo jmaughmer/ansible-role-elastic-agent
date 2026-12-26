@@ -118,7 +118,7 @@
          else (_ea_fips_key_slurp.content | default('') | b64decode) }}
   ansible.builtin.assert:
     that:
-      - _ea_key_pem is not search('Proc-Type: 4,ENCRYPTED')
+      - "_ea_key_pem is not search('Proc-Type: 4,ENCRYPTED')"
     fail_msg: >-
       The private key for '{{ elastic_agent_ssl_certificate_name }}' is in the traditional encrypted PEM
       format (Proc-Type: 4,ENCRYPTED), whose key derivation uses MD5, and this host runs in FIPS
