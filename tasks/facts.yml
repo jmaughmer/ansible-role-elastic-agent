@@ -28,11 +28,15 @@
     path: "{{ _ea_fleet_server_state_file }}"
   register: _ea_fleet_server_state
 
+# The state contains a salt and a fingerprint of enrollment settings.  Keep
+# the registered value available to later tasks, but never print it, including
+# with -vvv or when the legacy logging switch is disabled.
 - name: Facts | Read the recorded enrollment state
   ansible.builtin.slurp:
     src: "{{ _ea_state_file }}"
   register: _ea_state_raw
   failed_when: false
+  no_log: true
 
 - name: Facts | Set Elastic Agent facts
   ansible.builtin.set_fact:
@@ -43,6 +47,7 @@
          else '' }}
     _ea_state_parsed: {}
     _ea_restart_required: false
+  no_log: true
 
 # A damaged or partially written state file must not prevent re-enrollment.
 # Parse it in a rescue block, then accept only the shape written by this role.
@@ -52,10 +57,12 @@
     - name: Facts | Decode the recorded enrollment state
       ansible.builtin.set_fact:
         _ea_state_parsed: "{{ _ea_state_raw.content | b64decode | from_json }}"
+      no_log: true
   rescue:
     - name: Facts | Ignore malformed enrollment state
       ansible.builtin.set_fact:
         _ea_state_parsed: {}
+      no_log: true
 
 - name: Facts | Normalize the recorded enrollment state
   ansible.builtin.set_fact:
@@ -67,6 +74,7 @@
              and (_ea_state_parsed.salt | default('') is string)
              and (_ea_state_parsed.salt | default('') | length == 32))
          else {} }}
+  no_log: true
 
 # Enrolled by this role: Fleet's own state file exists and the role recorded
 # the settings it enrolled with. Anything else is enrolled from scratch.
@@ -74,3 +82,4 @@
   ansible.builtin.set_fact:
     _ea_version_changing: "{{ (_ea_installed_version | length) > 0 and _ea_installed_version != elastic_agent_version }}"
     _ea_is_enrolled: "{{ _ea_fleet_enc.stat.exists and (_ea_state.fingerprint | default('') | length) > 0 }}"
+  no_log: true

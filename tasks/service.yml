@@ -30,6 +30,7 @@
         msg: >-
           Could not record the enrollment state on {{ inventory_hostname }} before enrollment;
           elastic-agent enroll was not run. Fix the state file or its permissions and re-run the role.
+      no_log: true
 
 - name: Service | Enroll in Fleet
   when: _ea_needs_enroll | bool
@@ -74,6 +75,7 @@
           enrollment state are redacted to avoid exposing credentials. Check that the
           enrollment token is active and belongs to the configured policy, and see
           `journalctl -u elastic-agent` on the host.
+      no_log: true
 
 - name: Service | Start Elastic Agent
   ansible.builtin.systemd:

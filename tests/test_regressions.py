@@ -1,5 +1,6 @@
 """Focused, non-provisioning regression checks for the Elastic Agent role."""
 
+import base64
 import http.server
 import json
 import os
@@ -19,6 +20,18 @@ ROOT = Path(__file__).resolve().parents[1]
 def load_yaml(relative_path):
     with (ROOT / relative_path).open(encoding="utf-8") as stream:
         return yaml.safe_load(stream)
+
+
+def walk_tasks(value):
+    if isinstance(value, list):
+        for item in value:
+            yield from walk_tasks(item)
+    elif isinstance(value, dict):
+        if "name" in value:
+            yield value
+        for key in ("tasks", "block", "rescue", "always"):
+            if key in value:
+                yield from walk_tasks(value[key])
 
 
 class Ea01AuthorizationNoLogTest(unittest.TestCase):
@@ -236,6 +249,104 @@ class Ea01AuthorizationNoLogTest(unittest.TestCase):
                 module = task.get("ansible.builtin.debug", task.get("ansible.builtin.fail", {}))
                 message = module.get("msg", "")
                 self.assertFalse(any(marker in message for marker in sensitive_markers))
+
+
+class Ea09EnrollmentStateSuppressionTest(unittest.TestCase):
+    salt = "S" * 32
+    fingerprint = "a" * 64
+    state_tasks = {
+        "tasks/facts.yml": {
+            "Facts | Read the recorded enrollment state",
+            "Facts | Set Elastic Agent facts",
+            "Facts | Decode the recorded enrollment state",
+            "Facts | Ignore malformed enrollment state",
+            "Facts | Normalize the recorded enrollment state",
+            "Facts | Derive version and enrollment facts",
+        },
+        "tasks/enrollment.yml": {
+            "Enrollment | Choose fingerprint salt",
+            "Enrollment | Work out the enrollment for this host",
+            "Enrollment | Decide what this host needs",
+            "Enrollment | Report a re-enrollment that was skipped",
+        },
+        "tasks/service.yml": {
+            "Service | Write enrollment state",
+            "Service | Report a failed enrollment state recording",
+            "Service | Restore the previous enrollment state",
+            "Service | Remove state recorded for a failed enrollment",
+            "Service | Report a failed enrollment",
+        },
+    }
+
+    def test_every_enrollment_state_task_has_unconditional_no_log(self):
+        for relative_path, expected_names in self.state_tasks.items():
+            tasks = {
+                task.get("name"): task
+                for task in walk_tasks(load_yaml(relative_path))
+            }
+            for name in expected_names:
+                with self.subTest(file=relative_path, task=name):
+                    self.assertIn(name, tasks)
+                    self.assertIs(tasks[name].get("no_log"), True)
+
+    def run_state_replay(self, content, enrolled):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Path(directory)
+            (fixture / "state.json").write_bytes(content)
+            (fixture / "fleet.enc").write_text("enrolled", encoding="utf-8")
+            environment = os.environ.copy()
+            environment.update({
+                "ANSIBLE_NOCOLOR": "1",
+                "ANSIBLE_RETRY_FILES_ENABLED": "0",
+            })
+            result = subprocess.run(
+                [
+                    "ansible-playbook", "-vvv", "-i", "localhost,", "-c", "local",
+                    str(ROOT / "tests/fixtures/facts.yml"),
+                    "-e", f"fixture_dir={directory}",
+                    "-e", f"expected_enrolled={str(enrolled).lower()}",
+                    "-e", f"expected_fingerprint={self.fingerprint if enrolled else ''}",
+                    # This legacy setting must not re-enable state output.
+                    "-e", "elastic_agent_no_log=false",
+                ],
+                cwd=ROOT,
+                env=environment,
+                text=True,
+                capture_output=True,
+                check=False,
+                timeout=60,
+            )
+        return result, base64.b64encode(content).decode("ascii")
+
+    def test_verbose_real_task_replays_never_emit_state_or_salt(self):
+        valid = json.dumps({
+            "salt": self.salt,
+            "fingerprint": self.fingerprint,
+        }, sort_keys=True).encode("utf-8")
+        malformed = b'{"salt":"' + self.salt.encode("ascii") + b'","fingerprint":'
+        for name, content, enrolled in (
+            ("valid", valid, True),
+            ("malformed", malformed, False),
+        ):
+            with self.subTest(case=name):
+                result, encoded = self.run_state_replay(content, enrolled)
+                output = result.stdout + result.stderr
+                # Never put a canary into a unittest failure message either.
+                safe_output = output.replace(encoded, "<base64-state>")
+                safe_output = safe_output.replace(self.salt, "<salt>")
+                if enrolled:
+                    safe_output = safe_output.replace(self.fingerprint, "<fingerprint>")
+                self.assertEqual(result.returncode, 0, safe_output)
+                self.assertEqual(output.count(encoded), 0, safe_output)
+                self.assertEqual(output.count(self.salt), 0, safe_output)
+                if enrolled:
+                    self.assertEqual(output.count(self.fingerprint), 0, safe_output)
+                for task_name in (
+                    "Facts | Read the recorded enrollment state",
+                    "Facts | Decode the recorded enrollment state",
+                    "Facts | Normalize the recorded enrollment state",
+                ):
+                    self.assertIn(task_name, output)
 
 
 class Ea02MalformedStateTest(unittest.TestCase):
