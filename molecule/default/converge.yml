@@ -16,6 +16,7 @@
   gather_facts: false
   tasks:
     - name: Publish elastic_fleet_enrollment_tokens
+      no_log: true
       ansible.builtin.set_fact:
         elastic_fleet_enrollment_tokens:
           molecule-b: "{{ lookup('ansible.builtin.file', test_secrets_dir ~ '/molecule_b_enrollment_token') }}"

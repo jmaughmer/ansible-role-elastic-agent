@@ -131,6 +131,7 @@
          | map(attribute='info.id'))) }}
   tasks:
     - name: List the online agents
+      no_log: true
       ansible.builtin.uri:
         url: "{{ test_kibana_url }}/api/fleet/agents?perPage=100&kuery={{ 'status:online' | urlencode }}"
         url_username: "{{ test_admin_user }}"

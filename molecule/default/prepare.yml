@@ -138,6 +138,7 @@
         mode: "0750"
 
     - name: Install the HTTP certificate, key and CA from ansible-role-elastic-tls
+      no_log: true
       ansible.builtin.copy:
         src: "{{ item.src }}"
         dest: "{{ test_es_conf }}/molecule-certs/{{ item.dest }}"
@@ -187,6 +188,7 @@
     # The auto-configured keystore holds passwords for keystores that no longer
     # exist, so start from an empty one.
     - name: Create the keystore and the superuser
+      no_log: true
       ansible.builtin.shell:
         cmd: |
           set -euo pipefail
@@ -217,6 +219,7 @@
         enabled: true
 
     - name: Wait for the cluster
+      no_log: true
       ansible.builtin.uri:
         url: "{{ test_es_url }}/_cluster/health?wait_for_status=yellow&timeout=30s"
         url_username: "{{ test_admin_user }}"
@@ -229,6 +232,7 @@
       delay: 5
 
     - name: Create the service tokens for Kibana and Fleet Server
+      no_log: true
       ansible.builtin.uri:
         url: "{{ test_es_url }}/_security/service/elastic/{{ item }}/credential/token/molecule"
         method: POST
@@ -248,6 +252,7 @@
       become: false
 
     - name: Keep the service tokens on the controller
+      no_log: true
       ansible.builtin.copy:
         content: "{{ item.json.token.value }}"
         dest: "{{ test_secrets_dir }}/{{ item.item | replace('-', '_') }}_service_token"
@@ -276,6 +281,7 @@
         mode: "0750"
 
     - name: Install the certificate, key and CA from ansible-role-elastic-tls
+      no_log: true
       ansible.builtin.copy:
         src: "{{ item.src }}"
         dest: "/etc/kibana/molecule-certs/{{ item.dest }}"
@@ -289,6 +295,7 @@
         - {src: /etc/pki/elastic-tls/certs/ca.crt, dest: ca.crt}
 
     - name: Configure Kibana
+      no_log: true
       ansible.builtin.copy:
         dest: /etc/kibana/kibana.yml
         owner: root
@@ -313,6 +320,7 @@
         enabled: true
 
     - name: Wait for Kibana
+      no_log: true
       ansible.builtin.uri:
         url: "{{ test_kibana_url }}/api/status"
         url_username: "{{ test_admin_user }}"
@@ -346,6 +354,7 @@
       body_format: json
   tasks:
     - name: Look up the agent policies
+      no_log: true
       ansible.builtin.uri:
         url: "{{ test_kibana_url }}/api/fleet/agent_policies/{{ item }}"
         status_code: [200, 404]
@@ -355,6 +364,7 @@
     # No System integration: the agents only run their own monitoring, which
     # needs nothing from the package registry.
     - name: Create the agent policies
+      no_log: true
       ansible.builtin.uri:
         url: "{{ test_kibana_url }}/api/fleet/agent_policies?sys_monitoring=false"
         method: POST
@@ -368,11 +378,13 @@
         label: "{{ item.item }}"
 
     - name: Read the enrollment tokens of molecule-b
+      no_log: true
       ansible.builtin.uri:
         url: "{{ test_kibana_url }}/api/fleet/enrollment_api_keys?kuery={{ 'policy_id:\"molecule-b\"' | urlencode }}"
       register: test_keys
 
     - name: Keep the enrollment token of molecule-b on the controller
+      no_log: true
       ansible.builtin.copy:
         content: >-
           {{ (test_keys.json['items'] | selectattr('policy_id', 'equalto', 'molecule-b') | selectattr('active')
