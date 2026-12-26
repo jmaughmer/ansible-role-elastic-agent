@@ -1,4 +1,0 @@
----
-# Static excerpt from the pinned Fleet role's defaults/main.yml.
-# Fleet Server deployments use the servers package flavor.
-elastic_fleet_package_flavor: servers

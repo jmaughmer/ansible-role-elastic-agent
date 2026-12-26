@@ -589,22 +589,134 @@ class Ea08ReadyStateTest(unittest.TestCase):
 
 class X03FleetDependencyTest(unittest.TestCase):
     pin = "0b1cf5be96821caa55c9f86cdcfb1a8f9826ff90"
-    fixture = ROOT / "tests/fixtures/fleet_pinned"
+    source = "https://github.com/jmaughmer/ansible-role-elastic-fleet.git"
+
+    @classmethod
+    def setUpClass(cls):
+        cls._temporary = tempfile.TemporaryDirectory()
+        cls.work = Path(cls._temporary.name)
+        cls.fleet_root = cls.work / "fleet-remote"
+        cls.published_branch = ""
+        try:
+            cls.clone_fleet_source()
+            cls.generate_dependency()
+        except Exception:
+            cls._temporary.cleanup()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._temporary.cleanup()
+
+    @classmethod
+    def run_command(cls, command, timeout=120):
+        return subprocess.run(
+            command, capture_output=True, text=True, check=False, timeout=timeout
+        )
+
+    @classmethod
+    def require_success(cls, result, description):
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"{description} failed (rc={result.returncode}):\n"
+                f"{result.stdout}\n{result.stderr}"
+            )
+
+    @classmethod
+    def clone_fleet_source(cls):
+        # Prefer the published remote branch. If the network is unavailable,
+        # use a temporary clone of the sibling checkout and its recorded
+        # origin/main ref; never skip the check when neither source is usable.
+        remote = cls.run_command(
+            ["git", "ls-remote", cls.source, "refs/heads/main"], timeout=30
+        )
+        if remote.returncode == 0 and remote.stdout.strip():
+            branch = remote.stdout.splitlines()[0].split()[0]
+            clone = cls.run_command(
+                ["git", "clone", "--quiet", "--no-checkout", cls.source, str(cls.fleet_root)]
+            )
+            if clone.returncode == 0:
+                cls.published_branch = branch
+                return
+            remote_error = clone.stderr
+        else:
+            remote_error = remote.stderr
+
+        sibling = ROOT.parent / "ansible-role-elastic-fleet"
+        if not sibling.is_dir():
+            raise RuntimeError(
+                "Could not clone the published Fleet repository and no local "
+                f"fallback exists: {remote_error}"
+            )
+        branch_result = subprocess.run(
+            [
+                "git", "-c", f"safe.directory={sibling}", "-C", str(sibling),
+                "rev-parse", "--verify", "origin/main",
+            ],
+            capture_output=True, text=True, check=False,
+        )
+        cls.require_success(branch_result, "Reading the local published-branch ref")
+        cls.fleet_root = cls.work / "fleet-local"
+        clone = cls.run_command(
+            [
+                "git", "-c", f"safe.directory={sibling}",
+                "-c", f"safe.directory={sibling}/.git", "clone", "--quiet", "--no-checkout",
+                "--no-hardlinks", str(sibling), str(cls.fleet_root),
+            ]
+        )
+        cls.require_success(clone, "Cloning the local Fleet fallback")
+        cls.published_branch = branch_result.stdout.strip()
+
+        # The pinned commit must be present in the temporary source clone.
+        present = cls.run_command(
+            ["git", "-C", str(cls.fleet_root), "cat-file", "-e", f"{cls.pin}^{{commit}}"]
+        )
+        if present.returncode != 0:
+            fetch = cls.run_command(
+                ["git", "-C", str(cls.fleet_root), "fetch", "--quiet", "origin", cls.pin]
+            )
+            cls.require_success(fetch, "Fetching the pinned Fleet commit")
+
+    @classmethod
+    def generate_dependency(cls):
+        # Derive the Galaxy requirement from the real agent requirements, but
+        # point its source at the temporary clone so generation is offline-safe.
+        requirements = yaml.safe_load((ROOT / "requirements.yml").read_text(encoding="utf-8"))
+        fleet = next(role for role in requirements["roles"] if role["name"] == "elastic_fleet")
+        requirement = dict(fleet)
+        requirement["src"] = str(cls.fleet_root)
+        requirement_file = cls.work / "galaxy-requirements.yml"
+        requirement_file.write_text(
+            yaml.safe_dump({"roles": [requirement]}, sort_keys=False), encoding="utf-8"
+        )
+        cls.generated_roles = cls.work / ".ansible/roles"
+        result = cls.run_command(
+            [
+                "ansible-galaxy", "role", "install", "-r", str(requirement_file),
+                "-p", str(cls.generated_roles), "--force", "--no-deps",
+            ]
+        )
+        cls.require_success(result, "Generating the Fleet dependency with Ansible Galaxy")
+        cls.generated = cls.generated_roles / "elastic_fleet"
+        if not (cls.generated / "meta/.galaxy_install_info").is_file():
+            raise RuntimeError("Ansible Galaxy did not generate installation metadata")
 
     def pinned_file(self, relative_path):
-        # A tracked snapshot keeps this check independent of both an ignored
-        # generated role and a sibling checkout.
-        return (self.fixture / relative_path).read_bytes()
-
-    def test_tracked_fixture_records_the_immutable_pin(self):
-        manifest = load_yaml("tests/fixtures/fleet_pinned/manifest.yml")
-        self.assertEqual(manifest["role"], "elastic_fleet")
-        self.assertEqual(
-            manifest["src"],
-            "https://github.com/jmaughmer/ansible-role-elastic-fleet.git",
+        result = subprocess.run(
+            ["git", "-C", str(self.fleet_root), "show", f"{self.pin}:{relative_path}"],
+            capture_output=True, check=False,
         )
-        self.assertEqual(manifest["version"], self.pin)
-        self.assertRegex(manifest["version"], r"^[0-9a-f]{40}$")
+        self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8"))
+        return result.stdout
+
+    def test_pin_is_on_the_published_remote_branch(self):
+        result = self.run_command(
+            [
+                "git", "-C", str(self.fleet_root), "merge-base", "--is-ancestor",
+                self.pin, self.published_branch,
+            ]
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_all_fleet_requirements_use_the_immutable_pin(self):
         for relative_path in (
@@ -615,6 +727,7 @@ class X03FleetDependencyTest(unittest.TestCase):
             with self.subTest(requirements=relative_path):
                 roles = load_yaml(relative_path)["roles"]
                 fleet = next(role for role in roles if role["name"] == "elastic_fleet")
+                self.assertEqual(fleet["src"], self.source)
                 self.assertEqual(fleet["version"], self.pin)
                 self.assertRegex(fleet["version"], r"^[0-9a-f]{40}$")
         self.assertIn(self.pin, (ROOT / "README.md").read_text(encoding="utf-8"))
@@ -636,26 +749,40 @@ class X03FleetDependencyTest(unittest.TestCase):
         fleet_defaults = yaml.safe_load(self.pinned_file("defaults/main.yml"))
         self.assertEqual(fleet_defaults["elastic_fleet_package_flavor"], "servers")
 
-    def test_tracked_install_tasks_use_the_pinned_flavor_variable(self):
-        install_tasks = yaml.safe_load(self.pinned_file("tasks/install.yml"))
-        self.assertEqual(len(install_tasks), 2)
-        self.assertEqual(
-            {task["name"] for task in install_tasks},
-            {
-                "Install | Install Elastic Agent package (dnf)",
-                "Install | Install Elastic Agent package (apt)",
-            },
-        )
-        for task in install_tasks:
-            with self.subTest(task=task["name"]):
+    def assert_generated_role(self, generated):
+        for relative_path in ("tasks/install.yml", "defaults/main.yml"):
+            self.assertEqual(
+                (generated / relative_path).read_bytes(), self.pinned_file(relative_path)
+            )
+        metadata_path = generated / "meta/.galaxy_install_info"
+        self.assertTrue(metadata_path.is_file(), metadata_path)
+        metadata = yaml.safe_load(metadata_path.read_text(encoding="utf-8"))
+        self.assertEqual(metadata["version"], self.pin)
+        install = (generated / "tasks/install.yml").read_text(encoding="utf-8")
+        self.assertNotIn("ELASTIC_AGENT_FLAVOR: servers", install)
+        install_tasks = yaml.safe_load(install)
+        package_tasks = [
+            task for task in install_tasks
+            if "ansible.builtin.dnf" in task or "ansible.builtin.apt" in task
+        ]
+        self.assertEqual(len(package_tasks), 2)
+        for task in package_tasks:
+            with self.subTest(generated=generated, task=task["name"]):
                 self.assertEqual(
                     task["environment"]["ELASTIC_AGENT_FLAVOR"],
                     "{{ elastic_fleet_package_flavor }}",
                 )
-        self.assertNotIn(
-            "ELASTIC_AGENT_FLAVOR: servers",
-            self.pinned_file("tasks/install.yml").decode("utf-8"),
-        )
+
+    def test_generated_dependency_matches_the_pinned_source(self):
+        # This temporary Galaxy installation is mandatory, so a clean clone
+        # verifies generated metadata instead of skipping an absent .ansible dir.
+        self.assert_generated_role(self.generated)
+        # If this checkout already has an installed dependency, verify that
+        # real generated copy too; it is never a substitute for the clean-clone
+        # installation above.
+        checkout_generated = ROOT / ".ansible/roles/elastic_fleet"
+        if checkout_generated.exists():
+            self.assert_generated_role(checkout_generated)
 
 
 class X01MoleculeSafetyTest(unittest.TestCase):

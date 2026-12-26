@@ -1,6 +1,0 @@
----
-# Tracked static metadata for the Fleet role snapshot used by the role
-# requirements. This fixture deliberately does not use .ansible/roles.
-role: elastic_fleet
-src: https://github.com/jmaughmer/ansible-role-elastic-fleet.git
-version: 0b1cf5be96821caa55c9f86cdcfb1a8f9826ff90
