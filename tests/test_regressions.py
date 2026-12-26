@@ -839,6 +839,57 @@ class X03FleetDependencyTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8"))
         return result.stdout
 
+    def test_pin_is_on_the_published_remote_branch(self):
+        # This is a mandatory published-remote control, not a fallback for the
+        # tracked bundle.  A network or clone failure must fail the test.
+        remote = self.run_command(
+            ["git", "ls-remote", self.source, "refs/heads/main"], timeout=30
+        )
+        self.assertEqual(remote.returncode, 0, remote.stdout + remote.stderr)
+        lines = remote.stdout.strip().splitlines()
+        self.assertEqual(len(lines), 1, remote.stdout + remote.stderr)
+        published_branch, ref = lines[0].split()
+        self.assertEqual(ref, "refs/heads/main")
+        self.assertRegex(published_branch, r"^[0-9a-f]{40}$")
+
+        requirements = load_yaml("requirements.yml")
+        fleet = next(role for role in requirements["roles"] if role["name"] == "elastic_fleet")
+        self.assertEqual(fleet["version"], self.pin)
+
+        with tempfile.TemporaryDirectory() as directory:
+            fleet_root = Path(directory) / "fleet-remote"
+            clone = self.run_command(
+                [
+                    "git", "clone", "--quiet", "--no-checkout", "--no-hardlinks",
+                    self.source, str(fleet_root),
+                ]
+            )
+            self.assertEqual(clone.returncode, 0, clone.stdout + clone.stderr)
+            branch = self.run_command(
+                ["git", "-C", str(fleet_root), "rev-parse", "origin/main"]
+            )
+            self.assertEqual(branch.returncode, 0, branch.stdout + branch.stderr)
+            self.assertEqual(branch.stdout.strip(), published_branch)
+
+            present = self.run_command(
+                [
+                    "git", "-C", str(fleet_root), "cat-file", "-e",
+                    f"{fleet['version']}^{{commit}}",
+                ]
+            )
+            if present.returncode != 0:
+                fetch = self.run_command(
+                    ["git", "-C", str(fleet_root), "fetch", "--quiet", "origin", fleet["version"]]
+                )
+                self.assertEqual(fetch.returncode, 0, fetch.stdout + fetch.stderr)
+            result = self.run_command(
+                [
+                    "git", "-C", str(fleet_root), "merge-base", "--is-ancestor",
+                    fleet["version"], published_branch,
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_pin_is_on_the_tracked_published_history(self):
         result = self.run_command(
             [
