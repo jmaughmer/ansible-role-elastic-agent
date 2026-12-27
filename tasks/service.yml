@@ -24,6 +24,7 @@
         group: root
         mode: "0600"
       no_log: true
+      diff: false
   rescue:
     - name: Service | Report a failed enrollment state recording
       ansible.builtin.fail:
@@ -57,6 +58,7 @@
       when: _ea_state_raw.content is defined
       failed_when: false
       no_log: true
+      diff: false
 
     - name: Service | Remove state recorded for a failed enrollment
       ansible.builtin.file:

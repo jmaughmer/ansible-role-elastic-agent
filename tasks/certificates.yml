@@ -23,6 +23,8 @@
     group: root
     mode: "0644"
   register: _ea_tls_ca
+  no_log: true
+  diff: false
   when:
     - not (_ea_is_enrolled | bool) or (elastic_agent_reenroll_on_change | bool)
     - _ea_has_fleet_ca | bool
@@ -45,6 +47,8 @@
     owner: root
     group: root
     mode: "0644"
+  no_log: true
+  diff: false
   when:
     - not (_ea_is_enrolled | bool) or (elastic_agent_reenroll_on_change | bool)
     - _ea_has_kibana_ca | bool
@@ -72,6 +76,8 @@
         group: root
         mode: "0644"
       register: _ea_tls_cert
+      no_log: true
+      diff: false
 
     - name: Certificates | Install client private key
       ansible.builtin.copy:
@@ -129,4 +135,7 @@
     _ea_restart_required: true
   when:
     - not (_ea_is_enrolled | bool) or (elastic_agent_reenroll_on_change | bool)
-    - _ea_tls_ca is changed or _ea_tls_cert is changed or _ea_tls_key is changed
+    - >-
+      (_ea_tls_ca is defined and _ea_tls_ca is changed)
+      or (_ea_tls_cert is defined and _ea_tls_cert is changed)
+      or (_ea_tls_key is defined and _ea_tls_key is changed)

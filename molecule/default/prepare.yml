@@ -51,10 +51,13 @@
     # (NM dns=none; cloud-init owns the file). Rewrite it from the lease.
     - name: Point resolv.conf at the labnet DNS from DHCP
       ansible.builtin.raw: |
-        subnet=$(ip -4 route | awk '/default via/ {split($3, a, "."); print a[1]"."a[2]"."a[3]"."; exit}')
-        test -n "$subnet"
+        gw=$(ip -4 route | awk '/default via/ {print $3; exit}')
+        test -n "$gw"
+        subnet=$(printf '%s\n' "$gw" | awk -F. '{print $1"."$2"."$3"."}')
         dns=""
         for d in $(nmcli -t -f IP4.DNS device show eth0 2>/dev/null | cut -d: -f2); do
+          # The gateway is not a DNS server on VLAN 10; its .1 address is dead.
+          [ "$d" = "$gw" ] && continue
           case "$d" in
             "$subnet"*) dns=$d; break ;;
           esac
@@ -139,6 +142,7 @@
 
     - name: Install the HTTP certificate, key and CA from ansible-role-elastic-tls
       no_log: true
+      diff: false
       ansible.builtin.copy:
         src: "{{ item.src }}"
         dest: "{{ test_es_conf }}/molecule-certs/{{ item.dest }}"
@@ -189,6 +193,7 @@
     # exist, so start from an empty one.
     - name: Create the keystore and the superuser
       no_log: true
+      diff: false
       ansible.builtin.shell:
         cmd: |
           set -euo pipefail
@@ -206,11 +211,18 @@
 
     - name: Let Elasticsearch read the keystore and the file realm
       ansible.builtin.file:
+        path: "{{ test_es_conf }}/elasticsearch.keystore"
+        owner: root
+        group: elasticsearch
+        mode: "0640"
+
+    - name: Let Elasticsearch read the file realm
+      ansible.builtin.file:
         path: "{{ test_es_conf }}/{{ item }}"
         owner: root
         group: elasticsearch
         mode: "0660"
-      loop: [elasticsearch.keystore, users, users_roles]
+      loop: [users, users_roles]
 
     - name: Start Elasticsearch
       ansible.builtin.systemd:
@@ -220,6 +232,7 @@
 
     - name: Wait for the cluster
       no_log: true
+      diff: false
       ansible.builtin.uri:
         url: "{{ test_es_url }}/_cluster/health?wait_for_status=yellow&timeout=30s"
         url_username: "{{ test_admin_user }}"
@@ -233,6 +246,7 @@
 
     - name: Create the service tokens for Kibana and Fleet Server
       no_log: true
+      diff: false
       ansible.builtin.uri:
         url: "{{ test_es_url }}/_security/service/elastic/{{ item }}/credential/token/molecule"
         method: POST
@@ -253,6 +267,7 @@
 
     - name: Keep the service tokens on the controller
       no_log: true
+      diff: false
       ansible.builtin.copy:
         content: "{{ item.json.token.value }}"
         dest: "{{ test_secrets_dir }}/{{ item.item | replace('-', '_') }}_service_token"
@@ -282,6 +297,7 @@
 
     - name: Install the certificate, key and CA from ansible-role-elastic-tls
       no_log: true
+      diff: false
       ansible.builtin.copy:
         src: "{{ item.src }}"
         dest: "/etc/kibana/molecule-certs/{{ item.dest }}"
@@ -296,11 +312,12 @@
 
     - name: Configure Kibana
       no_log: true
+      diff: false
       ansible.builtin.copy:
         dest: /etc/kibana/kibana.yml
         owner: root
         group: kibana
-        mode: "0660"
+        mode: "0640"
         content: |
           server.host: 0.0.0.0
           server.ssl.enabled: true
@@ -321,6 +338,7 @@
 
     - name: Wait for Kibana
       no_log: true
+      diff: false
       ansible.builtin.uri:
         url: "{{ test_kibana_url }}/api/status"
         url_username: "{{ test_admin_user }}"
@@ -355,6 +373,7 @@
   tasks:
     - name: Look up the agent policies
       no_log: true
+      diff: false
       ansible.builtin.uri:
         url: "{{ test_kibana_url }}/api/fleet/agent_policies/{{ item }}"
         status_code: [200, 404]
@@ -365,6 +384,7 @@
     # needs nothing from the package registry.
     - name: Create the agent policies
       no_log: true
+      diff: false
       ansible.builtin.uri:
         url: "{{ test_kibana_url }}/api/fleet/agent_policies?sys_monitoring=false"
         method: POST
@@ -379,12 +399,14 @@
 
     - name: Read the enrollment tokens of molecule-b
       no_log: true
+      diff: false
       ansible.builtin.uri:
         url: "{{ test_kibana_url }}/api/fleet/enrollment_api_keys?kuery={{ 'policy_id:\"molecule-b\"' | urlencode }}"
       register: test_keys
 
     - name: Keep the enrollment token of molecule-b on the controller
       no_log: true
+      diff: false
       ansible.builtin.copy:
         content: >-
           {{ (test_keys.json['items'] | selectattr('policy_id', 'equalto', 'molecule-b') | selectattr('active')

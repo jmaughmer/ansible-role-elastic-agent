@@ -275,6 +275,23 @@ LAB_TEMPLATE=template-alma10 /root/labnet/mlab test -s default
 MLAB_RESUME=1 /root/labnet/mlab destroy -s default
 ```
 
+`mlab` claims free ephemeral VMIDs from the `9400–9499` band and exports
+`LAB_VMID_0` through `LAB_VMID_4`; the scenario requires those values. The
+Molecule driver accepts these environment overrides:
+
+| Override | Default | Purpose |
+|---|---|---|
+| `LAB_PROXMOX_SECRETS` | `/root/.config/molecule/proxmox-secrets.yml` | Driver secrets file on the control machine |
+| `LAB_NODE` | `galactica` | Proxmox node |
+| `LAB_SSH_USER` | `labadmin` | SSH user used by the driver |
+| `LAB_SSH_KEY` | `/root/.ssh/id_ed25519` | SSH private key used by the driver |
+| `LAB_FULL` | `true` | Full VM creation setting passed to the driver |
+| `LAB_POOL` | `testlab` | Proxmox resource pool |
+| `LAB_STORAGE` | `galactica-fast` | Proxmox storage |
+| `LAB_TIMEOUT` | `300` | Driver operation timeout in seconds |
+| `LAB_TEMPLATE` | `template-alma9` | VM template used for the lab hosts |
+| `MLAB_RESUME` | unset | Set to `1` for the explicit `mlab destroy` cleanup operation |
+
 Lint with `yamllint .` and `ansible-lint` (configured by [`.yamllint`](.yamllint) and
 [`.ansible-lint`](.ansible-lint)). There is no CI; run static lint checks locally and run the
 scenario only through `mlab` on the control machine.

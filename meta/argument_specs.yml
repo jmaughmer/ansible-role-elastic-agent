@@ -1,0 +1,211 @@
+---
+# Role entrypoint argument specification, mirroring defaults/main.yml.
+# Computed defaults are described here and remain supplied by defaults/main.yml.
+argument_specs:
+  main:
+    short_description: Install and enroll Elastic Agent in Fleet.
+    description:
+      - Installs Elastic Agent 9.x and enrolls it through Fleet Server.
+    options:
+      elastic_agent_supported_distributions:
+        description: Distributions accepted by preflight.
+        type: list
+        elements: str
+        default: [RedHat, AlmaLinux, Rocky, Ubuntu]
+      elastic_agent_fleet_role:
+        description: Installed ansible-role-elastic-fleet role used for package tasks.
+        type: str
+        default: elastic_fleet
+      elastic_agent_version:
+        description: Exact Elastic Agent package release.
+        type: str
+        default: "9.5.4"
+      elastic_agent_repo_source:
+        description: Package repository source.
+        type: str
+        choices: [elastic, satellite, none]
+        default: elastic
+      elastic_agent_repo_baseurl:
+        description: Elastic yum or apt repository base URL; computed from the package version and OS family.
+        type: str
+      elastic_agent_repo_gpgkey:
+        description: URL of the repository GPG key.
+        type: str
+        default: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+      elastic_agent_repo_gpgcheck:
+        description: Whether package repository GPG checks are enabled.
+        type: bool
+        default: true
+      elastic_agent_satellite_repo_id:
+        description: Satellite or Katello repository identifier.
+        type: str
+        default: ""
+      elastic_agent_satellite_repo_state:
+        description: State of the Satellite repository.
+        type: str
+        choices: [unmanaged, enabled, disabled]
+        default: unmanaged
+      elastic_agent_satellite_repo_overrides:
+        description: Additional Satellite repository configuration.
+        type: dict
+        default: {}
+      elastic_agent_satellite_refresh:
+        description: Whether to refresh the Satellite repository metadata.
+        type: bool
+        default: true
+      elastic_agent_satellite_gpgkey:
+        description: Satellite repository GPG key.
+        type: str
+        default: ""
+      elastic_agent_package_version_check:
+        description: Check that the requested package version is available.
+        type: bool
+        default: true
+      elastic_agent_conf_dir:
+        description: Elastic Agent configuration directory.
+        type: str
+        default: /etc/elastic-agent
+      elastic_agent_ssl_dir:
+        description: Directory for Fleet Server and client certificates.
+        type: str
+        default: /etc/elastic-agent/certs
+      elastic_agent_fleet_group:
+        description: Inventory group containing Fleet Servers.
+        type: str
+        default: fleet_server
+      elastic_agent_fleet_port:
+        description: Fleet Server enrollment port.
+        type: int
+        default: 8220
+      elastic_agent_fleet_url:
+        description: Fleet Server URL used for enrollment; defaults to the discovered Fleet Server URL.
+        type: str
+      elastic_agent_policy_id:
+        description: Existing agent policy into which to enroll.
+        type: str
+        default: agent-policy
+      elastic_agent_enrollment_token:
+        description: Enrollment token; when empty, the role discovers one.
+        type: str
+        default: ""
+      elastic_agent_tags:
+        description: Tags assigned to the agent in Fleet.
+        type: list
+        elements: str
+        default: []
+      elastic_agent_enroll_extra_args:
+        description: Additional arguments passed to elastic-agent enroll.
+        type: list
+        elements: str
+        default: []
+      elastic_agent_reenroll_on_change:
+        description: Re-enroll when enrollment settings change.
+        type: bool
+        default: true
+      elastic_agent_enroll_timeout:
+        description: Maximum enrollment time in seconds.
+        type: int
+        default: 300
+      elastic_agent_ssl_certificate_name:
+        description: TLS certificate entry used by the agent; defaults to the inventory hostname.
+        type: str
+      elastic_agent_ssl_ca_certificate:
+        description: Inline PEM CA used to trust Fleet Server.
+        type: str
+        default: ""
+      elastic_agent_ssl_ca_certificate_path:
+        description: Path to a CA file on the target host.
+        type: str
+        default: ""
+      elastic_agent_client_certificate:
+        description: Present a client certificate for mutual TLS.
+        type: bool
+        default: false
+      elastic_agent_fleet_check:
+        description: Check Fleet Server health before enrolling.
+        type: bool
+        default: true
+      elastic_agent_kibana_group:
+        description: Inventory group used to derive the Kibana URL.
+        type: str
+        default: kibana
+      elastic_agent_kibana_url:
+        description: Kibana URL used for enrollment-token lookup; defaults to the first host in the Kibana group.
+        type: str
+      elastic_agent_kibana_api_key:
+        description: Kibana API key used for enrollment-token lookup.
+        type: str
+        default: ""
+      elastic_agent_kibana_username:
+        description: Kibana user used when no API key is supplied.
+        type: str
+        default: elastic
+      elastic_agent_kibana_password:
+        description: Kibana password used with the user name.
+        type: str
+        default: ""
+      elastic_agent_kibana_ca_certificate:
+        description: Inline PEM CA used to verify Kibana.
+        type: str
+        default: ""
+      elastic_agent_kibana_ca_certificate_path:
+        description: Path to a CA file used to verify Kibana.
+        type: str
+        default: ""
+      elastic_agent_restart_on_change:
+        description: Restart the agent after certificate changes.
+        type: bool
+        default: true
+      elastic_agent_force_restart:
+        description: Force a service restart.
+        type: bool
+        default: false
+      elastic_agent_ready_states:
+        description: Agent states accepted after enrollment or restart; only HEALTHY or DEGRADED are allowed.
+        type: list
+        elements: str
+        default: [HEALTHY]
+      elastic_agent_ready_retries:
+        description: Number of readiness checks.
+        type: int
+        default: 60
+      elastic_agent_ready_delay:
+        description: Delay between readiness checks in seconds.
+        type: int
+        default: 5
+      elastic_agent_task_retries:
+        description: Retries for downloads and API calls.
+        type: int
+        default: 3
+      elastic_agent_task_delay:
+        description: Delay between task retries in seconds.
+        type: int
+        default: 15
+      elastic_agent_download_async_timeout:
+        description: Package download timeout in seconds.
+        type: int
+        default: 3600
+      elastic_agent_download_async_poll:
+        description: Package download polling interval in seconds.
+        type: int
+        default: 15
+      elastic_agent_repo_timeout:
+        description: dnf repository request timeout in seconds.
+        type: int
+        default: 120
+      elastic_agent_repo_retries:
+        description: dnf repository request retries.
+        type: int
+        default: 10
+      elastic_agent_dnf_lock_timeout:
+        description: Time to wait for the dnf or apt lock in seconds.
+        type: int
+        default: 300
+      elastic_agent_api_timeout:
+        description: Fleet Server and Kibana HTTP timeout in seconds.
+        type: int
+        default: 30
+      elastic_agent_no_log:
+        description: Legacy switch retained for compatibility; sensitive tasks stay masked.
+        type: bool
+        default: true

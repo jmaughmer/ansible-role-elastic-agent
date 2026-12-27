@@ -51,3 +51,4 @@
         that:
           - (test_before != test_after) == ('test_agent_token' in group_names)
         fail_msg: "{{ inventory_hostname }}: agent id {{ test_before }} -> {{ test_after }}"
+        quiet: true
